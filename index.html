@@ -4,53 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Hanabeat Duel</title>
-  <meta name="description" content="Kiraz çiçekleri altında geçen, tarayıcıda çalışan pembe bir ritim oyunu.">
-  <meta name="theme-color" content="#4b2c80">
+  <meta name="description" content="Tarayıcıda oynanan, pembe Japon tahta baskısı gibi çizilmiş bir ritim oyunu.">
+  <meta name="theme-color" content="#fdf1df">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Cg fill='%23ff7eb3'%3E%3Cellipse cy='-26' rx='17' ry='22'/%3E%3Cellipse cy='-26' rx='17' ry='22' transform='rotate(72)'/%3E%3Cellipse cy='-26' rx='17' ry='22' transform='rotate(144)'/%3E%3Cellipse cy='-26' rx='17' ry='22' transform='rotate(216)'/%3E%3Cellipse cy='-26' rx='17' ry='22' transform='rotate(288)'/%3E%3C/g%3E%3Ccircle r='9' fill='%23ffd97a'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Mochiy+Pop+One&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;800&family=Potta+One&display=swap">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-screen="menu">
   <canvas id="scene" aria-hidden="true"></canvas>
   <canvas id="field" aria-label="Oyun alanı"></canvas>
 
-  <!-- Açılış ekranı -->
+  <!-- Açılış ekranı: her şey torii kapısına asılı, yerlerini js/menu.js belirler -->
   <main id="menu" class="screen">
-    <div class="menu-content">
-      <h1 class="logo">
-        <svg viewBox="0 0 640 250" role="img" aria-label="Hanabeat Duel">
-          <g class="logo-word" font-size="112" text-anchor="middle">
-            <text class="outline-dark" x="318" y="118" rotate="-7 4 -4 6 -3 5 -5 7">Hanabeat</text>
-            <text class="outline-pink" x="318" y="118" rotate="-7 4 -4 6 -3 5 -5 7">Hanabeat</text>
-            <text class="fill" x="318" y="118" rotate="-7 4 -4 6 -3 5 -5 7">Hanabeat</text>
-          </g>
-          <g class="logo-word small" font-size="74" text-anchor="middle" transform="rotate(-5 440 205)">
-            <text class="outline-dark" x="440" y="218">Duel</text>
-            <text class="outline-pink" x="440" y="218">Duel</text>
-            <text class="fill gold" x="440" y="218">Duel</text>
-          </g>
-          <text class="logo-kana" x="196" y="196" text-anchor="middle" lang="ja" aria-hidden="true">ハナビート</text>
-        </svg>
-      </h1>
-      <p class="tagline">Çiçekler düşerken ritmi yakala, melodiyi sen çal.</p>
-
-      <fieldset class="lanterns">
-        <legend>Zorluk</legend>
-        <label class="lantern"><input type="radio" name="difficulty" value="easy"><span>Kolay</span></label>
-        <label class="lantern"><input type="radio" name="difficulty" value="normal" checked><span>Normal</span></label>
-        <label class="lantern"><input type="radio" name="difficulty" value="hard"><span>Zor</span></label>
-      </fieldset>
-      <p id="best" class="best" aria-live="polite"></p>
-
-      <div class="menu-actions">
-        <button id="play" class="button primary" type="button">Oyna</button>
-        <button id="open-settings" class="button quiet" type="button">Ayarlar</button>
-      </div>
-      <p class="hint keys">Tuşlar: <kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></p>
-      <p class="hint touch">Çiçek halkaya gelince o şeride dokun.</p>
+    <h1 id="sign" class="hung"><canvas aria-hidden="true"></canvas><span class="unseen">Hanabeat Duel</span></h1>
+    <div role="group" aria-label="Zorluk seç ve başla">
+      <button class="ema hung" type="button" data-difficulty="easy"><canvas aria-hidden="true"></canvas><span class="ema-name">Kolay</span><span class="ema-score"></span></button>
+      <button class="ema hung" type="button" data-difficulty="normal"><canvas aria-hidden="true"></canvas><span class="ema-name">Normal</span><span class="ema-score"></span></button>
+      <button class="ema hung" type="button" data-difficulty="hard"><canvas aria-hidden="true"></canvas><span class="ema-name">Zor</span><span class="ema-score"></span></button>
     </div>
+    <button id="open-settings" class="charm hung" type="button"><canvas aria-hidden="true"></canvas><span>Ayarlar</span></button>
+    <p id="status" class="slip" role="status"></p>
   </main>
 
   <!-- Oyun sırasındaki göstergeler -->
@@ -65,52 +40,57 @@
     </button>
   </div>
 
-  <dialog id="pause">
-    <h2>Mola</h2>
-    <div class="stack">
-      <button id="resume" class="button primary" type="button">Devam et</button>
-      <button id="restart" class="button" type="button">Baştan başla</button>
-      <button id="quit" class="button" type="button">Menüye dön</button>
+  <dialog id="pause" class="scroll" aria-labelledby="pause-title">
+    <div class="scroll-body">
+      <h2 id="pause-title">Mola</h2>
+      <div class="stack">
+        <button id="resume" class="button primary" type="button">Devam et</button>
+        <button id="restart" class="button" type="button">Baştan başla</button>
+        <button id="quit" class="button" type="button">Menüye dön</button>
+      </div>
     </div>
   </dialog>
 
-  <dialog id="settings">
-    <h2>Ayarlar</h2>
-    <label class="slider">
-      <span>Ses düzeyi <output id="volume-value"></output></span>
-      <input id="volume" type="range" min="0" max="100" step="5">
-    </label>
-    <label class="slider">
-      <span>Ses gecikmesi <output id="latency-value"></output></span>
-      <input id="latency" type="range" min="-150" max="350" step="5">
-    </label>
-    <p class="note">Bluetooth kulaklıkta ses geç gelir. Basışların hep "geç" sayılıyorsa bu değeri artır. Bir şarkı bitirirsen sonuç ekranı doğru değeri kendisi önerir.</p>
-    <button id="close-settings" class="button primary" type="button">Tamam</button>
+  <dialog id="settings" class="scroll" aria-labelledby="settings-title">
+    <div class="scroll-body">
+      <h2 id="settings-title">Ayarlar</h2>
+      <label class="slider">
+        <span>Ses düzeyi <output id="volume-value"></output></span>
+        <input id="volume" type="range" min="0" max="100" step="5">
+      </label>
+      <label class="slider">
+        <span>Ses gecikmesi <output id="latency-value"></output></span>
+        <input id="latency" type="range" min="-150" max="350" step="5">
+      </label>
+      <p class="note">Bluetooth kulaklıkta ses geç gelir. Basışların hep "geç" sayılıyorsa bu değeri artır. Bir şarkı bitirirsen sonuç ekranı doğru değeri kendisi önerir.</p>
+      <button id="close-settings" class="button primary" type="button">Tamam</button>
+    </div>
   </dialog>
 
   <!-- Sonuç ekranı -->
   <section id="results" class="screen" aria-labelledby="results-title" hidden>
-    <div class="card">
-      <div class="seal">
-        <svg viewBox="-100 -100 200 200" aria-hidden="true"><path id="seal-path"/></svg>
-        <strong id="rank">S</strong>
-      </div>
-      <h2 id="results-title"></h2>
-      <p class="final-score"><strong id="final-score">0</strong><span id="new-best" hidden>Yeni rekor!</span></p>
-      <dl>
-        <div><dt>Mükemmel</dt><dd id="count-perfect"></dd></div>
-        <div><dt>İyi</dt><dd id="count-good"></dd></div>
-        <div><dt>Kaçtı</dt><dd id="count-miss"></dd></div>
-        <div><dt>En uzun kombo</dt><dd id="max-combo"></dd></div>
-        <div><dt>İsabet</dt><dd id="final-accuracy"></dd></div>
-      </dl>
-      <div id="timing" class="timing" hidden>
-        <p id="timing-text"></p>
-        <button id="fix-latency" class="button" type="button">Gecikmeyi düzelt</button>
-      </div>
-      <div class="menu-actions">
-        <button id="again" class="button primary" type="button">Tekrar oyna</button>
-        <button id="to-menu" class="button" type="button">Menüye dön</button>
+    <div class="scroll">
+      <div class="scroll-body">
+        <div class="seal"><canvas id="seal" aria-hidden="true"></canvas></div>
+        <h2 id="results-title"></h2>
+        <p class="unseen">Derecen: <span id="rank"></span></p>
+        <p id="final-score" class="final-score">0</p>
+        <p id="new-best" hidden>Yeni rekor!</p>
+        <dl>
+          <div><dt>Mükemmel</dt><dd id="count-perfect"></dd></div>
+          <div><dt>İyi</dt><dd id="count-good"></dd></div>
+          <div><dt>Kaçtı</dt><dd id="count-miss"></dd></div>
+          <div><dt>En uzun kombo</dt><dd id="max-combo"></dd></div>
+          <div><dt>İsabet</dt><dd id="final-accuracy"></dd></div>
+        </dl>
+        <div id="timing" class="timing" hidden>
+          <p id="timing-text"></p>
+          <button id="fix-latency" class="button" type="button">Gecikmeyi düzelt</button>
+        </div>
+        <div class="menu-actions">
+          <button id="again" class="button primary" type="button">Tekrar oyna</button>
+          <button id="to-menu" class="button" type="button">Menüye dön</button>
+        </div>
       </div>
     </div>
   </section>
@@ -119,7 +99,9 @@
   <script src="js/chart.js"></script>
   <script src="js/judge.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/print.js"></script>
   <script src="js/scene.js"></script>
+  <script src="js/menu.js"></script>
   <script src="js/game.js"></script>
   <script src="js/main.js"></script>
 </body>

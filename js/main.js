@@ -33,6 +33,7 @@
   const save = loadSave();
   const player = new HB.Player(HB.song);
   const scene = new HB.Scene($('scene'));
+  const menu = new HB.Menu(scene);
   const game = new HB.Game($('field'), player);
 
   let state = 'menu'; // menu, loading, playing, paused, results
@@ -45,11 +46,6 @@
   }
 
   // --- Menü ve ayarlar --------------------------------------------------------------
-
-  function showBest() {
-    const best = save.best[save.difficulty];
-    $('best').textContent = best ? `En iyi puanın: ${formatNumber(best.score)} (${best.rank})` : 'Bu zorlukta henüz puanın yok.';
-  }
 
   function applySettings() {
     player.setVolume(save.volume / 100);
@@ -64,18 +60,9 @@
     state = 'menu';
     game.accepting = false;
     player.stop();
-    showBest();
+    menu.showBest(save.best);
     showScreen('menu');
-    $('play').focus({ preventScroll: true });
-  }
-
-  for (const radio of document.querySelectorAll('input[name="difficulty"]')) {
-    radio.checked = radio.value === save.difficulty;
-    radio.addEventListener('change', () => {
-      save.difficulty = radio.value;
-      writeSave();
-      showBest();
-    });
+    menu.plaqueOf(save.difficulty).focus({ preventScroll: true });
   }
 
   for (const key of ['volume', 'latency']) {
@@ -90,25 +77,31 @@
 
   // --- Oyun akışı ----------------------------------------------------------------------
 
-  async function play() {
+  async function play(difficulty) {
     if (state === 'loading') return;
     state = 'loading';
-    const button = $('play');
-    button.disabled = true;
-    button.textContent = 'Müzik hazırlanıyor…';
+    const plaque = menu.plaqueOf(difficulty);
+    plaque.classList.add('picked');
+    // Müzik çoğunlukla hazırdır; not yalnızca beklemek gerekirse görünsün.
+    const notice = setTimeout(() => { $('status').textContent = 'Müzik hazırlanıyor…'; }, 120);
     try {
       await Promise.all([player.unlock(), player.prepare()]);
+      clearTimeout(notice);
+      $('status').textContent = '';
     } catch (error) {
       console.error(error);
+      clearTimeout(notice);
       player.preparing = null;
       state = 'menu';
-      $('best').textContent = 'Müzik hazırlanamadı. Tekrar dene, olmazsa sayfayı yenile.';
+      $('status').textContent = 'Müzik hazırlanamadı. Tekrar dene, olmazsa sayfayı yenile.';
       return;
     } finally {
-      button.disabled = false;
-      button.textContent = 'Oyna';
+      plaque.classList.remove('picked');
     }
-    game.load(HB.song, save.difficulty);
+    $('settings').close(); // Beklerken açılmış olabilir
+    save.difficulty = difficulty;
+    writeSave();
+    game.load(HB.song, difficulty, -LEAD_IN);
     player.playFrom(-LEAD_IN, 0);
     game.accepting = true;
     state = 'playing';
@@ -148,6 +141,7 @@
     }
 
     $('rank').textContent = judge.rank;
+    stampSeal(judge.rank);
     $('results-title').textContent = judge.fullCombo ? 'Hiç nota kaçırmadın!' : RANK_TITLES[judge.rank];
     $('final-score').textContent = formatNumber(judge.score);
     $('new-best').hidden = !isBest;
@@ -159,6 +153,16 @@
     showTiming(judge.typicalDelta);
     showScreen('results');
     $('again').focus({ preventScroll: true });
+  }
+
+  function stampSeal(rank) {
+    const canvas = $('seal');
+    const size = 150;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = canvas.height = size * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    HB.print.drawSeal(ctx, size / 2, size / 2, size * 0.42, rank);
   }
 
   /** Oyuncu sürekli aynı yönde sapıyorsa sebep çoğunlukla ses gecikmesidir; düzeltmeyi öner. */
@@ -180,8 +184,8 @@
     $('timing-text').textContent = `Ses gecikmesi ${formatMs(save.latency)} olarak ayarlandı.`;
   });
 
-  $('play').addEventListener('click', play);
-  $('again').addEventListener('click', play);
+  for (const plaque of menu.plaques) plaque.addEventListener('click', () => play(plaque.dataset.difficulty));
+  $('again').addEventListener('click', () => play(save.difficulty));
   $('to-menu').addEventListener('click', openMenu);
   $('pause-button').addEventListener('click', pause);
   $('resume').addEventListener('click', resume);
@@ -191,7 +195,7 @@
   });
   $('restart').addEventListener('click', () => {
     $('pause').close();
-    play();
+    play(save.difficulty);
   });
   $('quit').addEventListener('click', () => {
     $('pause').close();
@@ -202,8 +206,6 @@
     if (event.code === 'Escape' && state === 'playing') {
       event.preventDefault();
       pause();
-    } else if (event.code === 'Enter' && state === 'menu' && event.target.matches('body, input[type="radio"]')) {
-      play();
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -241,30 +243,16 @@
     requestAnimationFrame(frame);
   }
 
-  function drawSeal() {
-    // Japonya'da öğretmenlerin ödeve çizdiği "hanamaru" (aferin çiçeği) gibi bir mühür.
-    const points = [];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const b = ((i + 1) / 8) * Math.PI * 2;
-      const mid = (a + b) / 2;
-      if (i === 0) points.push(`M ${Math.cos(a) * 74} ${Math.sin(a) * 74}`);
-      points.push(`Q ${Math.cos(mid) * 118} ${Math.sin(mid) * 118} ${Math.cos(b) * 74} ${Math.sin(b) * 74}`);
-    }
-    $('seal-path').setAttribute('d', points.join(' ') + ' Z');
-  }
-
-  drawSeal();
+  for (const element of document.querySelectorAll('.scroll')) HB.print.hangScroll(element);
   applySettings();
-  showBest();
+  menu.showBest(save.best);
   showScreen('menu');
   requestAnimationFrame(frame);
 
   // Canvas yazıları için fontları (Türkçe harfler dahil) önceden iste.
-  document.fonts.load('800 32px "M PLUS Rounded 1c"', 'Mükemmel İyi Kaçtı geç Hazır ol Başla!');
-  document.fonts.load('400 58px "Mochiy Pop One"', '0123456789');
-  // Müziği oyuncu menüdeyken arka planda üret, "Oyna"ya basınca beklemesin.
+  document.fonts.load('400 32px "Potta One"', 'Mükemmel İyi Kaçtı geç Hazır ol Başla! 0123456789');
+  // Müziği oyuncu menüdeyken arka planda üret, tahtaya basınca beklemesin.
   setTimeout(() => player.prepare().catch((error) => console.error(error)), 300);
 
-  HB.app = { game, player, scene, get state() { return state; } };
+  HB.app = { game, player, scene, menu, get state() { return state; } };
 })((globalThis.HB = globalThis.HB || {}));

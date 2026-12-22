@@ -1,334 +1,456 @@
 /*
- * scene.js: Arka plandaki kiraz çiçeği festivali.
+ * scene.js: Arka plandaki pembe tahta baskısı: dolunay, kızıl dağ, deniz ve büyük torii kapısı.
  *
- * Gökyüzü, dağ, torii kapısı ve dallar ekran boyutu değişince bir kez çizilip saklanır.
- * Her karede yalnızca hareket edenler çizilir: fenerler ve uçuşan yapraklar.
+ * Manzara ekran boyutu değişince bir kez basılıp saklanır. Her karede yalnızca hareket
+ * edenler çizilir: fenerler ve uçuşan yapraklar.
  */
 (function (HB) {
   'use strict';
 
-  const TAU = Math.PI * 2;
-
-  /** Her açılışta aynı manzarayı veren, tohumlu rastgele sayı üreteci. */
-  function seededRandom(seed) {
-    return function () {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  // --- Çiçek çizimleri (game.js de kullanıyor) -----------------------------------
-
-  /** Ucu çentikli tek bir kiraz çiçeği yaprağı; (0,0) çiçeğin ortası. */
-  function petalPath(ctx, r) {
-    ctx.moveTo(0, -0.06 * r);
-    ctx.bezierCurveTo(-0.52 * r, -0.26 * r, -0.5 * r, -0.84 * r, -0.15 * r, -r);
-    ctx.lineTo(0, -0.84 * r);
-    ctx.lineTo(0.15 * r, -r);
-    ctx.bezierCurveTo(0.5 * r, -0.84 * r, 0.52 * r, -0.26 * r, 0, -0.06 * r);
-  }
-
-  /** Beş yapraklı çiçeğin tamamı. */
-  function blossomPath(ctx, r) {
-    ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      ctx.save();
-      ctx.rotate((i * TAU) / 5);
-      petalPath(ctx, r);
-      ctx.restore();
-    }
-  }
-
-  function drawBlossom(ctx, x, y, r, rotation, colors) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rotation);
-    blossomPath(ctx, r);
-    const fill = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    fill.addColorStop(0, colors.center);
-    fill.addColorStop(0.45, colors.petal);
-    fill.addColorStop(1, colors.edge);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    if (r > 5) {
-      ctx.strokeStyle = colors.stamen;
-      ctx.fillStyle = colors.stamen;
-      ctx.lineWidth = Math.max(0.6, r * 0.05);
-      for (let i = 0; i < 5; i++) {
-        const angle = ((i + 0.5) * TAU) / 5;
-        const x2 = Math.cos(angle) * r * 0.34;
-        const y2 = Math.sin(angle) * r * 0.34;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(x2, y2, r * 0.06, 0, TAU);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
+  const {
+    TAU, COLORS: C, fade, seededRandom, makeCanvas, carvedPath, inkLine, printShape, printMerged,
+    brushStroke, bokashi, woodGrain, layPaper, petalPath, drawBlossom,
+  } = HB.print;
 
   const BLOSSOM_TONES = [
-    { center: '#ff86b0', petal: '#ffd3e2', edge: '#fff3f6', stamen: '#d9417f' },
-    { center: '#f0689c', petal: '#ffb9d2', edge: '#ffe1ec', stamen: '#c23573' },
-    { center: '#e0558f', petal: '#f79cc0', edge: '#ffc9dd', stamen: '#a82a63' },
+    { petal: '#fff0ec', heart: '#f08aa6' },
+    { petal: '#fbcdd6', heart: '#e2688c' },
+    { petal: '#f3a6b9', heart: '#cf4a74' },
   ];
 
-  // --- Durağan manzara -------------------------------------------------------------
-
-  function paintSky(ctx, w, h, horizon) {
-    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
-    sky.addColorStop(0, '#4b2c80');
-    sky.addColorStop(0.3, '#8f4a9f');
-    sky.addColorStop(0.6, '#e377ab');
-    sky.addColorStop(0.84, '#ffadc0');
-    sky.addColorStop(1, '#ffdfc9');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
+  /**
+   * Kapının ölçüleri. Menüdeki tabela ve dilek tahtaları da buna göre asılır.
+   * u: direklerin arasının yüzde biri. beam: tahtaların asıldığı kirişin alt kenarı.
+   */
+  function layoutGate(w, h) {
+    const open = Math.min(w * 0.86, h * (h < 520 ? 1.15 : 0.9));
+    const u = open / 100;
+    const stacked = open < 480 && h > w; // Dar ve uzun ekranda tahtalar iki sıra asılır
+    const signGap = stacked ? 27 : 17;
+    const content = (signGap + 13 + (stacked ? 94 : 38)) * u;
+    const top = Math.max(h * 0.05, Math.min(h * 0.18, (h * 0.82 - content) * (stacked ? 0.55 : 0.45)));
+    return { x: w / 2, u, open, stacked, top, signGap, beam: top + (signGap + 13) * u, base: h * 0.9 };
   }
 
-  function paintStars(ctx, w, h, random) {
-    const count = Math.round((w * h) / 11000);
-    for (let i = 0; i < count; i++) {
-      const y = Math.pow(random(), 1.8) * h * 0.42;
-      const r = 0.5 + random() * 1.1;
-      ctx.globalAlpha = (0.35 + random() * 0.6) * (1 - y / (h * 0.45));
-      ctx.fillStyle = '#fff6e9';
-      ctx.beginPath();
-      ctx.arc(random() * w, y, r, 0, TAU);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+  // --- Gökyüzü ---------------------------------------------------------------------
+
+  function paintSky(ctx, w, horizon, random) {
+    ctx.fillStyle = C.sky;
+    ctx.fillRect(0, 0, w, horizon + 2);
+    bokashi(ctx, 0, 0, w, horizon * 0.42, C.rose, { alpha: 0.95 });
+    bokashi(ctx, 0, horizon * 0.5, w, horizon * 0.5, C.peach, { up: true });
+    woodGrain(ctx, 0, 0, w, horizon, random, { alpha: 0.13 });
   }
 
-  function paintMoon(ctx, x, y, r) {
-    const halo = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 3.2);
-    halo.addColorStop(0, 'rgba(255, 236, 214, 0.55)');
-    halo.addColorStop(0.35, 'rgba(255, 200, 214, 0.22)');
-    halo.addColorStop(1, 'rgba(255, 190, 214, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
-
-    const disc = ctx.createLinearGradient(x, y - r, x, y + r);
-    disc.addColorStop(0, '#fffaf0');
-    disc.addColorStop(1, '#ffdccb');
-    ctx.fillStyle = disc;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(244, 176, 178, 0.28)';
-    for (const [dx, dy, size] of [[-0.35, -0.2, 0.2], [0.25, 0.3, 0.26], [0.4, -0.35, 0.12], [-0.15, 0.45, 0.13]]) {
-      ctx.beginPath();
-      ctx.arc(x + dx * r, y + dy * r, size * r, 0, TAU);
-      ctx.fill();
-    }
-  }
-
-  /** Altı düz, üstü pofuduk anime bulutu. */
-  function paintCloud(ctx, x, y, width, random, alpha) {
-    const height = width * 0.3;
-    const fill = ctx.createLinearGradient(0, y - height, 0, y);
-    fill.addColorStop(0, `rgba(255, 246, 244, ${alpha})`);
-    fill.addColorStop(0.6, `rgba(255, 196, 214, ${alpha * 0.85})`);
-    fill.addColorStop(1, `rgba(236, 138, 184, 0)`);
+  function paintMoon(ctx, x, y, r, random) {
+    const disc = new Path2D();
+    disc.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = '#fff6e6';
+    ctx.fill(disc);
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(x - width, y - height * 2, width * 2, height * 2);
-    ctx.clip();
-    ctx.beginPath();
-    const puffs = 9;
-    for (let i = 0; i < puffs; i++) {
-      const t = i / (puffs - 1);
-      const bulge = Math.sin(t * Math.PI);
-      const r = height * (0.16 + bulge * (0.3 + random() * 0.24));
-      const cx = x + (t - 0.5) * width * 0.92;
-      const cy = y - r * 0.35 - bulge * height * 0.16;
-      ctx.moveTo(cx + r, cy);
-      ctx.arc(cx, cy, r, 0, TAU);
-    }
-    ctx.fillStyle = fill;
-    ctx.fill();
+    ctx.clip(disc);
+    woodGrain(ctx, x - r, y - r, r * 2, r * 2, random, { color: '#e0a07c', alpha: 0.2 });
+    bokashi(ctx, x - r, y, r * 2, r, '#fbd9bd', { up: true, alpha: 0.9 });
     ctx.restore();
   }
 
-  function paintMountain(ctx, x, base, width, height) {
-    const top = base - height;
-    const half = width / 2;
-    const slope = (side) => {
-      ctx.bezierCurveTo(x + side * half * 0.22, top + height * 0.34, x + side * half * 0.5, base - height * 0.2, x + side * half, base);
-    };
-    const body = ctx.createLinearGradient(0, top, 0, base);
-    body.addColorStop(0, '#8a4d9c');
-    body.addColorStop(0.55, '#bb6bac');
-    body.addColorStop(1, '#f5a3bd');
+  /** Suyarigasumi: eski baskılardaki parmak uçlu şerit bulutlar. Satırlar [sol, sağ] uçlarıyla verilir. */
+  function paintCloud(ctx, x, y, t, rows, line, fill = C.paper) {
+    const path = new Path2D();
+    rows.forEach(([left, right], i) => {
+      const top = y + i * t * 0.94;
+      const r = t / 2;
+      path.moveTo(x + left * t + r, top);
+      path.arc(x + right * t - r, top + r, r, -TAU / 4, TAU / 4);
+      path.arc(x + left * t + r, top + r, r, TAU / 4, (TAU * 3) / 4);
+      path.closePath();
+    });
+    printMerged(ctx, path, fill, line);
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(x - half, base);
-    ctx.bezierCurveTo(x - half * 0.5, base - height * 0.2, x - half * 0.22, top + height * 0.34, x - half * 0.1, top);
-    ctx.quadraticCurveTo(x, top + height * 0.035, x + half * 0.1, top);
-    slope(1);
-    ctx.closePath();
-    ctx.fillStyle = body;
-    ctx.fill();
-    ctx.clip();
-    // Karlı zirve
-    const snow = top + height * 0.3;
-    const points = 14;
-    ctx.beginPath();
-    ctx.moveTo(x - half, top - 5);
-    ctx.lineTo(x - half * 0.4, snow);
-    for (let i = 0; i <= points; i++) {
-      const px = x - half * 0.32 + (i / points) * half * 0.64;
-      ctx.lineTo(px, snow + (i % 2 ? height * (0.03 + (i % 3) * 0.03) : -height * 0.05));
-    }
-    ctx.lineTo(x + half, top - 5);
-    ctx.closePath();
-    ctx.fillStyle = '#fff0ee';
-    ctx.fill();
+    ctx.clip(path);
+    bokashi(ctx, x - 60 * t, y, 120 * t, rows.length * t, C.pink, { up: true, alpha: 0.5 });
     ctx.restore();
   }
 
-  function paintHill(ctx, w, h, y, amplitude, phase, color) {
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    for (let x = 0; x <= w + 8; x += 8) {
-      const t = (x / Math.max(w, 700)) * TAU;
-      ctx.lineTo(x, y + Math.sin(t * 1.1 + phase) * amplitude + Math.sin(t * 2.7 + phase * 2) * amplitude * 0.35);
-    }
-    ctx.lineTo(w, h);
-    ctx.closePath();
+  function paintFuji(ctx, x, top, base, half, random, line) {
+    const height = base - top;
+    const spread = (depth) => half * (0.085 + 0.24 * depth + 0.675 * Math.pow(Math.max(0, depth), 2.2));
+    const at = (t, depth) => [x + t * spread(depth), top + depth * height];
+    const points = [];
+    for (let i = 26; i >= 0; i--) points.push(at(-1, i / 26));
+    for (const [t, dip] of [[-0.6, 0.018], [-0.25, 0.004], [0.1, 0.022], [0.55, 0.008]]) points.push(at(t, dip));
+    for (let i = 0; i <= 26; i++) points.push(at(1, i / 26));
+    const body = carvedPath(points, random, { wobble: 0.8 });
+
+    ctx.save();
+    ctx.translate(line * 0.5, line * 0.4);
+    const color = ctx.createLinearGradient(0, top, 0, base);
+    color.addColorStop(0, '#b83a5e');
+    color.addColorStop(0.5, '#e0718c');
+    color.addColorStop(1, '#f3b0ac');
     ctx.fillStyle = color;
-    ctx.fill();
+    ctx.fill(body);
+    ctx.clip(body);
+    woodGrain(ctx, x - half, top, half * 2, height, random, { alpha: 0.22, gap: 9 });
+
+    // Karın aralarından inen beyaz kollar zirveden yayılan çizgileri izler.
+    const snow = [at(-1.3, -0.05), at(-1.3, 0.2)];
+    for (let i = 0; i <= 20; i++) {
+      const t = -1.05 + i * 0.105;
+      const long = i % 2 === 1;
+      snow.push(at(t, long ? 0.26 + random() * 0.26 : 0.08 + random() * 0.07));
+    }
+    snow.push(at(1.3, 0.2), at(1.3, -0.05));
+    ctx.fillStyle = C.paper;
+    ctx.fill(carvedPath(snow, random, { wobble: 1.6, step: 14 }));
+
+    // Etekteki orman
+    bokashi(ctx, x - half, base - height * 0.2, half * 2, height * 0.2, C.teal, { up: true });
+    for (let i = 0; i < 190; i++) {
+      const [px, py] = at(random() * 1.9 - 0.95, 1 - Math.pow(random(), 1.8) * 0.28);
+      brushStroke(ctx, [[px, py], [px + 0.6, py - height * 0.02], [px, py - height * 0.045]], 2.4, fade(C.deepTeal, 0.75));
+    }
+    ctx.restore();
+    inkLine(ctx, body, line);
   }
 
-  /** Uzaktaki kiraz ağaçları: üst üste binen pembe yumaklar. */
-  function paintTreeLine(ctx, w, y, size, random, colors) {
-    for (let x = -size; x < w + size; x += size * (0.8 + random() * 0.7)) {
-      const scale = 0.7 + random() * 0.6;
-      const cy = y - size * 0.3 * scale + (random() - 0.5) * size * 0.4;
-      for (let layer = 0; layer < colors.length; layer++) {
-        ctx.fillStyle = colors[layer];
-        for (let i = 0; i < 6; i++) {
-          const angle = random() * TAU;
-          const distance = random() * size * 0.42 * scale;
-          ctx.beginPath();
-          ctx.arc(
-            x + Math.cos(angle) * distance - layer * size * 0.05,
-            cy + Math.sin(angle) * distance * 0.6 - layer * size * 0.13,
-            size * scale * (0.3 - layer * 0.07), 0, TAU,
-          );
-          ctx.fill();
-        }
+  function paintBirds(ctx, x, y, size, random) {
+    for (let i = 0; i < 5; i++) {
+      const bx = x + i * size * (1.7 + random() * 0.7);
+      const by = y - Math.sin(i * 1.4) * size * 0.9 - i * size * 0.32;
+      const s = size * (0.6 + random() * 0.4);
+      for (const side of [-1, 1]) {
+        brushStroke(ctx, [[bx, by], [bx + side * s * 0.4, by - s * 0.34], [bx + side * s, by - s * 0.12]], s * 0.17);
       }
     }
   }
 
-  function paintTorii(ctx, x, base, height) {
-    const width = height * 1.12;
-    const post = height * 0.085;
-    const spread = width * 0.34;
-    ctx.save();
-    ctx.translate(x, base);
-    const red = ctx.createLinearGradient(-width / 2, 0, width / 2, 0);
-    red.addColorStop(0, '#f0587c');
-    red.addColorStop(0.5, '#d93a69');
-    red.addColorStop(1, '#a92660');
+  // --- Kıyı ve deniz -------------------------------------------------------------------
 
-    ctx.fillStyle = red;
-    for (const side of [-1, 1]) {
+  /** Çiçekli ağaçlar: tek hatla çevrili pembe yumaklar. */
+  function paintGrove(ctx, x1, x2, y, size, random, line) {
+    for (let x = x1; x < x2; x += size * (0.9 + random() * 0.5)) {
+      const s = size * (0.75 + random() * 0.5);
+      const crown = new Path2D();
+      for (let i = 0; i < 9; i++) {
+        const angle = (i / 9) * TAU;
+        const r = s * (0.24 + random() * 0.1);
+        const cx = x + Math.cos(angle) * s * 0.46;
+        const cy = y - s * 0.55 + Math.sin(angle) * s * 0.26;
+        crown.moveTo(cx + r, cy);
+        crown.arc(cx, cy, r, 0, TAU);
+      }
+      const tone = BLOSSOM_TONES[Math.floor(random() * 3)].petal;
+      printMerged(ctx, crown, tone, line);
+      ctx.fillStyle = tone;
+      ctx.fillRect(x - s * 0.4, y - s * 0.75, s * 0.8, s * 0.4);
+      ctx.strokeStyle = fade(C.beni, 0.7);
+      ctx.lineWidth = line * 0.6;
+      for (let i = 0; i < 6; i++) {
+        const start = random() * TAU;
+        ctx.beginPath();
+        ctx.arc(x + (random() - 0.5) * s * 0.9, y - s * (0.35 + random() * 0.45), s * 0.09, start, start + 2.6);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function paintHill(ctx, x1, x2, base, height, random, fill, line) {
+    const points = [[x1, base]];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      const swell = Math.sin(t * Math.PI * 0.62) * (0.86 + Math.sin(t * 11) * 0.09 + Math.sin(t * 23) * 0.04);
+      points.push([x1 + (x2 - x1) * t, base - height * swell]);
+    }
+    points.push([x2, base]);
+    printShape(ctx, carvedPath(points, random, { wobble: 1.2 }), fill, line);
+  }
+
+  function paintBoat(ctx, x, y, s, line) {
+    const sail = new Path2D();
+    sail.moveTo(x - s * 0.34, y - s * 0.16);
+    sail.quadraticCurveTo(x - s * 0.5, y - s * 0.7, x - s * 0.3, y - s * 1.15);
+    sail.lineTo(x + s * 0.34, y - s * 1.1);
+    sail.quadraticCurveTo(x + s * 0.2, y - s * 0.6, x + s * 0.36, y - s * 0.16);
+    sail.closePath();
+    printShape(ctx, sail, C.paper, line);
+    ctx.lineWidth = line * 0.5;
+    ctx.strokeStyle = C.ink;
+    for (const t of [-0.12, 0.1]) {
       ctx.beginPath();
-      ctx.moveTo(side * (spread + post * 0.95), 0);
-      ctx.lineTo(side * (spread - post * 0.25), 0);
-      ctx.lineTo(side * (spread - post * 0.7), -height * 0.9);
-      ctx.lineTo(side * (spread + post * 0.3), -height * 0.9);
-      ctx.fill();
+      ctx.moveTo(x + s * (t - 0.02), y - s * 1.12);
+      ctx.quadraticCurveTo(x + s * (t - 0.14), y - s * 0.6, x + s * t, y - s * 0.16);
+      ctx.stroke();
     }
-    ctx.fillRect(-width * 0.43, -height * 0.68, width * 0.86, post * 0.85);
-    ctx.fillRect(-post * 0.42, -height * 0.86, post * 0.84, height * 0.2);
+    const hull = new Path2D();
+    hull.moveTo(x - s * 0.75, y - s * 0.16);
+    hull.quadraticCurveTo(x, y - s * 0.02, x + s * 0.85, y - s * 0.24);
+    hull.quadraticCurveTo(x + s * 0.5, y + s * 0.16, x - s * 0.5, y + s * 0.12);
+    hull.closePath();
+    printShape(ctx, hull, C.bark, line);
+  }
 
-    // Uçları yukarı kıvrılan çatı
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.56, -height * 1.01);
-    ctx.quadraticCurveTo(0, -height * 0.9, width * 0.56, -height * 1.01);
-    ctx.lineTo(width * 0.52, -height * 0.88);
-    ctx.quadraticCurveTo(0, -height * 0.8, -width * 0.52, -height * 0.88);
-    ctx.fill();
-    ctx.fillStyle = '#4f1d5c';
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.6, -height * 1.07);
-    ctx.quadraticCurveTo(0, -height * 0.94, width * 0.6, -height * 1.07);
-    ctx.lineTo(width * 0.565, -height * 0.995);
-    ctx.quadraticCurveTo(0, -height * 0.89, -width * 0.565, -height * 0.995);
-    ctx.fill();
+  function paintSea(ctx, w, h, horizon, moon, random) {
+    const depth = h - horizon;
+    ctx.fillStyle = C.mint;
+    ctx.fillRect(0, horizon, w, depth);
+    bokashi(ctx, 0, horizon, w, depth * 0.34, C.deepTeal, { alpha: 0.85 });
+    bokashi(ctx, 0, horizon + depth * 0.45, w, depth * 0.55, C.deepTeal, { up: true, alpha: 0.9 });
+    woodGrain(ctx, 0, horizon, w, depth, random, { color: C.deepTeal, alpha: 0.25, gap: 7, wave: 3 });
+    brushStroke(ctx, Array.from({ length: 30 }, (_, i) => [(i / 29) * (w + 80) - 40, horizon + (random() - 0.5)]), 2.6);
+
+    // Uzaktaki çizgiler kısa ve sık, yakındakiler uzun ve seyrek
+    const ripple = (x, y, length, width, color) => {
+      const lift = length * 0.05;
+      brushStroke(ctx, Array.from({ length: 13 }, (_, i) => {
+        const t = i / 12;
+        return [x + (t - 0.5) * length, y + Math.sin(t * TAU * 1.5) * lift * 0.5];
+      }), width, color);
+    };
+    for (let row = 0; row < 15; row++) {
+      const near = (row + 0.6) / 15;
+      const y = horizon + depth * Math.pow(near, 1.35);
+      const length = 24 + near * 120;
+      for (let x = random() * length; x < w + length; x += length * (1.5 + random() * 2.2)) {
+        const color = random() < 0.45 ? C.paper : random() < 0.5 ? C.ink : C.deepTeal;
+        ripple(x, y + (random() - 0.5) * depth * 0.04, length * (0.6 + random() * 0.7), 1.2 + near * 2.4, color);
+      }
+    }
+    // Ayın sudaki izi
+    for (let i = 0; i < 17; i++) {
+      const near = (i + 0.4) / 17;
+      const length = moon.r * (0.5 + random() * 0.75) * (1 - near * 0.35);
+      ripple(moon.x + (random() - 0.5) * moon.r * 0.3, horizon + depth * Math.pow(near, 1.2) * 0.86, length, 2.4 + near * 6, '#fff3df');
+    }
+  }
+
+  function bezier([x0, y0], [x1, y1], [x2, y2], [x3, y3], steps) {
+    return Array.from({ length: steps }, (_, i) => {
+      const t = i / steps;
+      const m = 1 - t;
+      return [
+        m * m * m * x0 + 3 * m * m * t * x1 + 3 * m * t * t * x2 + t * t * t * x3,
+        m * m * m * y0 + 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t * y3,
+      ];
+    });
+  }
+
+  /** Köpüklü, kıvrılan dalga. s: boyu, dir: kıvrıldığı yön (1 sağ, -1 sol). */
+  function paintWave(ctx, x, y, s, dir, random, line) {
+    const place = ([px, py]) => [x + dir * px * s, y + py * s];
+    const tip = [0.74, -0.44];
+    const back = [...bezier([-2.1, 0.5], [-1.3, 0.2], [-0.75, -1], [0, -1], 22), ...bezier([0, -1], [0.44, -1], [0.82, -0.8], tip, 14), tip].map(place);
+    const face = [...bezier([1.5, 0.5], [0.3, 0.35], [-0.35, -0.15], [-0.06, -0.58], 22), ...bezier([-0.06, -0.58], [0.1, -0.84], [0.56, -0.82], tip, 14), tip].map(place);
+    const between = (f) => back.map(([bx, by], i) => [bx + (face[i][0] - bx) * f, by + (face[i][1] - by) * f]);
+
+    const stops = [0, 0.16, 0.3, 0.46, 0.6, 0.76, 1];
+    const fills = [C.deepTeal, C.mint, C.teal, C.deepTeal, C.mint, C.teal];
+    for (let i = 0; i < fills.length; i++) {
+      const band = new Path2D();
+      for (const point of between(stops[i]).concat(between(stops[i + 1]).reverse())) band.lineTo(...point);
+      band.closePath();
+      ctx.fillStyle = fills[i];
+      ctx.fill(band);
+      if (i) brushStroke(ctx, between(stops[i]), line);
+    }
+    const outline = new Path2D();
+    for (const point of back.concat([...face].reverse())) outline.lineTo(...point);
+    inkLine(ctx, outline, line * 1.3);
+
+    // Köpük: sırtın üstünde irili ufaklı yumaklar, uçtan sıçrayan damlalar
+    const foam = new Path2D();
+    const puff = ([px, py], r) => {
+      foam.moveTo(px + r, py);
+      foam.arc(px, py, r, 0, TAU);
+    };
+    for (let i = 17; i < back.length; i++) {
+      const grow = (i - 17) / (back.length - 18);
+      const [px, py] = back[i];
+      puff([px + dir * s * 0.02, py + s * 0.03 * grow], s * (0.045 + 0.05 * grow + random() * 0.035));
+      if (i % 2) puff([px + dir * s * random() * 0.08, py + s * (0.05 + random() * 0.07)], s * (0.035 + random() * 0.05));
+    }
+    for (let i = 0; i < 12; i++) puff(place([tip[0] + (random() - 0.55) * 0.3, tip[1] + (random() - 0.3) * 0.2]), s * (0.045 + random() * 0.05));
+    printMerged(ctx, foam, C.paper, line);
+    ctx.strokeStyle = C.deepTeal;
+    ctx.lineWidth = line * 0.7;
+    for (let i = 20; i < back.length; i += 2) {
+      const start = random() * TAU;
+      ctx.beginPath();
+      ctx.arc(back[i][0] + dir * s * 0.03, back[i][1] + s * 0.05, s * (0.025 + random() * 0.02), start, start + 2.8);
+      ctx.stroke();
+    }
+    for (const [from, f] of [[4, 0.12], [9, 0.24], [3, 0.42], [12, 0.52]]) brushStroke(ctx, between(f).slice(from, from + 9), s * 0.045, C.paper);
+    for (let i = 0; i < 12; i++) {
+      const drop = new Path2D();
+      const [px, py] = place([0.55 + random() * 0.75, -1.05 + random() * 0.8]);
+      drop.arc(px, py, s * (0.008 + random() * 0.018), 0, TAU);
+      printShape(ctx, drop, C.paper, line * 0.7, 0);
+    }
+  }
+
+  // --- Torii kapısı -------------------------------------------------------------------------
+
+  function paintGate(ctx, gate, random) {
+    const { u, top, beam, base } = gate;
+    const line = Math.max(1.7, u * 0.45);
+    const at = (px, y) => [gate.x + px * u, y];
+    const print = (points, fill) => printShape(ctx, carvedPath(points, random, { wobble: u * 0.13 }), fill, line);
+    const flat = (points, fill) => {
+      ctx.fillStyle = fill;
+      ctx.fill(carvedPath(points, random, { wobble: u * 0.1 }));
+    };
+
+    // Alttaki kiriş direklerin içinden geçip iki yandan çıkar.
+    print([at(-64, beam - 5 * u), at(64, beam - 5 * u), at(64, beam), at(-64, beam)], C.red);
+    flat([at(-63.5, beam - 1.7 * u), at(63.5, beam - 1.7 * u), at(63.5, beam - 0.2 * u), at(-63.5, beam - 0.2 * u)], C.redShade);
+
     for (const side of [-1, 1]) {
-      ctx.fillRect(side * (spread + post * 0.35) - post * 0.85, -post * 0.7, post * 1.7, post * 0.7);
+      const edge = (inner, y) => at(side * (50 + inner), y);
+      const foot = base - 8 * u;
+      print([edge(0, top + 4 * u), edge(5.4, top + 4 * u), edge(8, base), edge(1.6, base)], C.red);
+      // Işık soldan gelir: her direğin sağı gölgede
+      const shade = side > 0 ? [3.6, 5.1, 7.6, 5.9] : [0.3, 1.8, 3.6, 1.9];
+      flat([edge(shade[0], top + 6 * u), edge(shade[1], top + 6 * u), edge(shade[2], base), edge(shade[3], base)], C.redShade);
+      flat([edge(0.2, top + 7 * u), edge(5.3, top + 7 * u), edge(5.4, top + 11 * u), edge(0.3, top + 10 * u)], C.redShade);
+      print([edge(1, foot), edge(7.9, foot), edge(8.3, base + u), edge(1.3, base + u)], '#5b3947');
+      print([edge(-1.4, beam - 6 * u), edge(0.3, beam - 6 * u), edge(0.3, beam + 0.9 * u), edge(-1.1, beam + 0.9 * u)], C.redShade);
+      print([edge(5.7, beam - 6 * u), edge(7.6, beam - 6 * u), edge(7.3, beam + 0.9 * u), edge(5.8, beam + 0.9 * u)], C.redShade);
+      print([edge(-1.2, top + 7.2 * u), edge(6.4, top + 7.2 * u), edge(6.2, top + 9 * u), edge(-1, top + 9 * u)], '#5b3947');
     }
-    ctx.restore();
+
+    // Uçları yukarı kıvrılan üst kiriş ve koyu çatısı
+    const arc = (path, half, end, middle, from) => {
+      path.quadraticCurveTo(gate.x + from * half * 0.45 * u, middle, gate.x, middle);
+      path.quadraticCurveTo(gate.x - from * half * 0.45 * u, middle, gate.x - from * half * u, end);
+    };
+    const roofBeam = (half, slant, y1, y2, rise) => {
+      const path = new Path2D();
+      path.moveTo(...at(-half, y1 - rise * u));
+      arc(path, half, y1 - rise * u, y1, -1);
+      path.lineTo(...at(half - slant, y2 - rise * u));
+      arc(path, half - slant, y2 - rise * u, y2, 1);
+      path.closePath();
+      return path;
+    };
+    printShape(ctx, roofBeam(73.5, 2, top + 2.4 * u, top + 8 * u, 5), C.red, line);
+    ctx.fillStyle = C.redShade;
+    ctx.fill(roofBeam(72, 0.6, top + 6.2 * u, top + 7.8 * u, 5));
+    printShape(ctx, roofBeam(77, 2.2, top - 0.6 * u, top + 3 * u, 5.4), '#5b3947', line);
   }
 
-  function paintGrass(ctx, w, h, y, random) {
-    ctx.fillStyle = '#3a1753';
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    ctx.lineTo(0, y);
-    for (let x = 0; x < w; x += 5) {
-      ctx.lineTo(x + 1.5 + random() * 3, y - 3 - random() * 11);
-      ctx.lineTo(x + 5, y + random() * 3);
+  /** Kapıya gerilen kutsal halat (shimenawa) ve zikzak kâğıtları (shide). */
+  function paintRope(ctx, gate) {
+    const { x, u, beam, open } = gate;
+    const line = Math.max(1.1, u * 0.24);
+    const at = (t) => [x + (t - 0.5) * open, beam + 1.1 * u + 15 * u * t * (1 - t)];
+    const paths = gate.stacked ? [0.47, 0.53] : [0.05, 0.345, 0.655, 0.95];
+    for (const t of paths) {
+      const [px, py] = at(t);
+      const dir = t < 0.5 ? -1 : 1;
+      for (let i = 0; i < 3; i++) {
+        const left = px + dir * (i * 1.7 - 1.2) * u;
+        const y = py + i * 3 * u;
+        const strip = new Path2D();
+        strip.moveTo(left - 1.5 * u, y);
+        strip.lineTo(left + 1.5 * u, y + 0.5 * u);
+        strip.lineTo(left + 1.5 * u + dir * 0.6 * u, y + 4 * u);
+        strip.lineTo(left - 1.5 * u + dir * 0.6 * u, y + 3.5 * u);
+        strip.closePath();
+        printShape(ctx, strip, i % 2 ? '#f6dfd3' : '#fffaf0', line);
+      }
     }
-    ctx.lineTo(w, h);
-    ctx.fill();
+    const rope = new Path2D();
+    for (let i = 0; i <= 40; i++) rope.lineTo(...at(i / 40));
+    ctx.lineCap = 'butt';
+    for (const [width, color] of [[2.5 * u + line * 2.6, C.ink], [2.5 * u, C.wood]]) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke(rope);
+    }
+    const twists = 46;
+    for (let i = 0; i < twists; i++) {
+      const [px, py] = at((i + 0.5) / twists);
+      const twist = new Path2D();
+      twist.moveTo(px - 1.1 * u, py + 1.25 * u);
+      twist.bezierCurveTo(px - 0.1 * u, py + 0.9 * u, px + 0.1 * u, py - 0.9 * u, px + 1.1 * u, py - 1.25 * u);
+      inkLine(ctx, twist, line);
+    }
   }
 
-  /** Çatallanarak uzayan dal; geçtiği noktaları çiçek koymak için döndürür. */
-  function growBranch(ctx, random, x, y, angle, length, thickness, spots) {
+  // --- Ön plandaki dal ------------------------------------------------------------------------
+
+  /** Çatallanarak uzayan dal. Parçalarını ve çiçek açacağı noktaları toplar. */
+  function growBranch(branch, random, x, y, angle, length, thickness) {
     const segments = 7;
     for (let i = 0; i < segments; i++) {
       const nextX = x + Math.cos(angle) * (length / segments);
       const nextY = y + Math.sin(angle) * (length / segments);
-      ctx.lineWidth = Math.max(1, thickness * (1 - (i / segments) * 0.55));
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(nextX, nextY);
-      ctx.stroke();
+      branch.parts.push([x, y, nextX, nextY, Math.max(1.4, thickness * (1 - (i / segments) * 0.55))]);
       x = nextX;
       y = nextY;
-      angle += (random() - 0.5) * 0.38;
-      if (thickness < 8 || i > 4) spots.push([x, y]);
-      if (i > 0 && thickness > 5 && random() < 0.6) {
-        const side = random() < 0.5 ? -1 : 1;
-        growBranch(ctx, random, x, y, angle + side * (0.45 + random() * 0.5), length * (0.3 + random() * 0.18), thickness * 0.55, spots);
+      angle += (random() - 0.5) * 0.5;
+      if (thickness < 9 || i > 2) branch.spots.push([x, y]);
+      if (i > 0 && thickness > 4 && random() < 0.72) {
+        const side = i % 2 ? -1 : 1;
+        growBranch(branch, random, x, y, angle + side * (0.45 + random() * 0.45), length * (0.34 + random() * 0.2), thickness * 0.55);
       }
     }
-    spots.push([x, y]);
+    branch.spots.push([x, y]);
   }
 
-  function paintBranch(ctx, random, x, y, angle, length, thickness, flowerSize) {
-    const spots = [];
-    ctx.strokeStyle = '#4a2148';
+  function paintBranch(ctx, random, x, y, angle, length, thickness, flower, line) {
+    const branch = { parts: [], spots: [] };
+    growBranch(branch, random, x, y, angle, length, thickness);
     ctx.lineCap = 'round';
-    growBranch(ctx, random, x, y, angle, length, thickness, spots);
-    // Önce koyu, sonra açık tonlar: çiçek kümeleri derinlik kazanır.
-    for (let layer = 2; layer >= 0; layer--) {
-      for (const [sx, sy] of spots) {
-        if (random() < 0.38) continue;
-        const spread = flowerSize * (1.1 + layer * 0.5);
-        drawBlossom(
-          ctx,
-          sx + (random() - 0.5) * spread * 2,
-          sy + (random() - 0.5) * spread * 2 - (2 - layer) * 2,
-          flowerSize * (0.62 + random() * 0.5),
-          random() * TAU,
-          BLOSSOM_TONES[layer],
-        );
+    for (const [extra, color] of [[line * 1.7, C.ink], [-line * 0.4, C.bark]]) {
+      ctx.strokeStyle = color;
+      for (const [x1, y1, x2, y2, width] of branch.parts) {
+        if (width + extra < 0.8) continue;
+        ctx.lineWidth = width + extra;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
       }
+    }
+    for (const [sx, sy] of branch.spots) {
+      if (random() < 0.45) continue;
+      const turn = random() * TAU;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(turn);
+      const bud = new Path2D();
+      bud.moveTo(0, -flower * 0.35);
+      bud.bezierCurveTo(flower * 0.36, -flower * 0.7, flower * 0.2, -flower * 1.15, 0, -flower * 1.3);
+      bud.bezierCurveTo(-flower * 0.2, -flower * 1.15, -flower * 0.36, -flower * 0.7, 0, -flower * 0.35);
+      printShape(ctx, bud, C.rose, line * 0.6);
+      ctx.restore();
+    }
+    // Çiçekler birbirini boğmasın, dal da görünsün diye araları açık tutulur.
+    const placed = [];
+    for (const [sx, sy] of branch.spots) {
+      const x1 = sx + (random() - 0.5) * flower * 1.9;
+      const y1 = sy + (random() - 0.5) * flower * 1.9;
+      const lonely = placed.every(([px, py]) => Math.hypot(px - x1, py - y1) > flower * 1.5);
+      if (!lonely || random() < 0.22) continue;
+      placed.push([x1, y1]);
+      const tone = BLOSSOM_TONES[random() < 0.5 ? 0 : random() < 0.7 ? 1 : 2];
+      drawBlossom(ctx, x1, y1, flower * (0.75 + random() * 0.45), random() * TAU, tone, line * 0.62);
     }
   }
 
-  // --- Sahne --------------------------------------------------------------------------
+  /** Resmin çevresinde boş kalan kâğıt payı. */
+  function paintMargin(ctx, w, h, margin, random) {
+    const window = carvedPath([[margin, margin], [w - margin, margin], [w - margin, h - margin], [margin, h - margin]], random, { wobble: 1.1, step: 60 });
+    const paper = new Path2D();
+    paper.rect(0, 0, w, h);
+    paper.addPath(window);
+    ctx.fillStyle = C.paper;
+    ctx.fill(paper, 'evenodd');
+    inkLine(ctx, window, 2.6);
+  }
+
+  // --- Sahne --------------------------------------------------------------------------------------
 
   class Scene {
     constructor(canvas) {
@@ -336,35 +458,12 @@
       this.ctx = canvas.getContext('2d');
       this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
       this.beat = 0; // 1 = tam vuruş anı, sonra 0'a söner; fenerleri parlatır
-      this.petals = [];
-      this.petalSprites = ['#ffd9e6', '#ffb7d0', '#fff1f5'].map((color) => this.makePetalSprite(color));
       this.resize();
       addEventListener('resize', () => this.resize());
     }
 
-    makePetalSprite(color) {
-      const sprite = document.createElement('canvas');
-      sprite.width = sprite.height = 48;
-      const ctx = sprite.getContext('2d');
-      ctx.translate(24, 44);
-      ctx.beginPath();
-      petalPath(ctx, 40);
-      const fill = ctx.createLinearGradient(0, 0, 0, -40);
-      fill.addColorStop(0, '#f57fae');
-      fill.addColorStop(0.5, color);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      return sprite;
-    }
-
     makeLayer(paint) {
-      const layer = document.createElement('canvas');
-      layer.width = this.canvas.width;
-      layer.height = this.canvas.height;
-      const ctx = layer.getContext('2d');
-      ctx.scale(this.dpr, this.dpr);
-      paint(ctx);
-      return layer;
+      return makeCanvas(this.w, this.h, this.dpr, paint);
     }
 
     resize() {
@@ -374,48 +473,117 @@
       this.canvas.width = Math.round(w * this.dpr);
       this.canvas.height = Math.round(h * this.dpr);
 
-      const wide = w > h;
-      const horizon = h * 0.8;
-      const focusX = wide ? w * 0.72 : w * 0.66;
+      const gate = (this.gate = layoutGate(w, h));
       const unit = Math.min(w, h);
+      const wide = w > h * 1.25;
+      const horizon = h * 0.77;
+      const line = Math.max(1.5, unit * 0.0031);
+      const cloud = unit * 0.036;
+      const moon = { x: gate.x + gate.open * 0.16, y: gate.beam + gate.u * (gate.stacked ? 22 : 9), r: gate.open * (gate.stacked ? 0.5 : 0.36) };
 
       this.back = this.makeLayer((ctx) => {
         const random = seededRandom(7);
-        paintSky(ctx, w, h, horizon);
-        paintStars(ctx, w, h, random);
-        paintMoon(ctx, focusX, h * (wide ? 0.4 : 0.5), unit * (wide ? 0.19 : 0.2));
-        paintCloud(ctx, w * 0.1, h * 0.52, unit * 0.7, random, 0.55);
-        paintCloud(ctx, w * 0.93, h * 0.47, unit * 0.62, random, 0.7);
-        paintCloud(ctx, focusX - unit * 0.3, h * 0.6, unit * 0.5, random, 0.75);
-        paintMountain(ctx, wide ? w * 0.36 : w * 0.24, horizon, unit * 1.35, h * 0.31);
-        paintCloud(ctx, w * 0.3, h * 0.73, unit * 0.8, random, 0.6);
-        paintHill(ctx, w, h, horizon - h * 0.02, h * 0.018, 1.2, '#d877a8');
-        paintTreeLine(ctx, w, horizon, unit * 0.09, random, ['#c25f98', '#e485b3', '#f8adc9']);
-        paintHill(ctx, w, h, horizon + h * 0.03, h * 0.02, 3.4, '#8b438c');
-        paintTorii(ctx, focusX, horizon + h * 0.06, unit * 0.36);
-        paintTreeLine(ctx, w, horizon + h * 0.085, unit * 0.07, random, ['#7a3580', '#a34d93', '#c869a4']);
-        paintHill(ctx, w, h, horizon + h * 0.085, h * 0.014, 5.1, '#552468');
-        paintGrass(ctx, w, h, h * 0.94, random);
+        paintSky(ctx, w, horizon, random);
+        paintMoon(ctx, moon.x, moon.y, moon.r, random);
+        const fujiX = wide ? gate.x - gate.open * 0.72 : w * 0.2;
+        const fujiTop = horizon - h * (wide ? 0.36 : 0.24);
+        paintCloud(ctx, wide ? w * 0.03 : -w * 0.1, fujiTop + h * 0.02, cloud, [[1, 7], [-3, 5], [0, 10]], line);
+        paintFuji(ctx, fujiX, fujiTop, horizon + 2, unit * (wide ? 0.62 : 0.68), random, line);
+        paintHill(ctx, w * 0.6, w + 30, horizon + 2, h * 0.085, random, '#eda3ab', line);
+        paintGrove(ctx, w * 0.7, w + 30, horizon + 1, unit * 0.075, random, line * 0.8);
+        paintCloud(ctx, fujiX, horizon - h * 0.13, cloud, [[-12, -1], [-9, 6], [-4, 3]], line);
+        paintCloud(ctx, w - cloud * 5, horizon - h * 0.3, cloud, [[-6, 6], [-9, 8], [-4, 8]], line);
+        paintBirds(ctx, wide ? w * 0.8 : w * 0.66, h * (wide ? 0.3 : 0.6), unit * 0.02, random);
+        paintSea(ctx, w, h, horizon, moon, random);
+        paintBoat(ctx, w * (wide ? 0.31 : 0.4), horizon + h * 0.035, unit * 0.045, line * 0.8);
+        paintBoat(ctx, w * (wide ? 0.27 : 0.3), horizon + h * 0.02, unit * 0.028, line * 0.7);
+        paintGate(ctx, gate, random);
+        paintRope(ctx, gate);
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 4; i++) {
+            const half = gate.u * (7 + i * 3.4);
+            const cx = gate.x + side * gate.u * 54.6;
+            const y = gate.base + gate.u * (0.6 + i * 0.9);
+            brushStroke(ctx, Array.from({ length: 11 }, (_, k) => [cx + (k / 5 - 1) * half, y + Math.sin((k / 10) * Math.PI) * gate.u * 0.9]), 2.6, i % 2 ? C.ink : C.paper);
+          }
+        }
+        paintWave(ctx, wide ? w * 0.1 : w * 0.2, h * 0.97, unit * (wide ? 0.21 : 0.19), 1, random, line);
+        paintWave(ctx, wide ? w * 0.93 : w * 0.88, h * 1.01, unit * (wide ? 0.15 : 0.12), -1, random, line);
+        layPaper(ctx, 0, 0, w, h);
       });
 
       this.front = this.makeLayer((ctx) => {
         const random = seededRandom(21);
-        const flower = Math.max(8, unit * 0.0165);
-        paintBranch(ctx, random, w + 24, h * 0.03, Math.PI * 0.93, unit * (wide ? 0.72 : 0.6), unit * 0.026, flower);
-        paintBranch(ctx, random, -24, h * 0.02, Math.PI * 0.09, unit * (wide ? 0.42 : 0.34), unit * 0.018, flower * 0.9);
+        const flower = Math.max(10, unit * 0.025);
+        paintBranch(ctx, random, w + 16, h * 0.12, Math.PI * 0.82, unit * 0.27, unit * 0.017, flower * 0.94, line);
+        paintBranch(ctx, random, w + 16, h * 0.03, Math.PI * 0.96, unit * 0.44, unit * 0.024, flower, line);
+        paintMargin(ctx, w, h, Math.max(7, unit * 0.017), random);
+        ctx.globalCompositeOperation = 'source-atop';
+        layPaper(ctx, 0, 0, w, h);
       });
 
-      const lanternSize = Math.max(20, unit * 0.042);
-      const count = Math.max(4, Math.round(w / (lanternSize * 5.2)));
-      this.lanterns = Array.from({ length: count }, (_, i) => ({
-        t: (i + 0.5) / count,
-        size: lanternSize * (i % 2 ? 0.86 : 1),
-        phase: i * 1.7,
-        warm: i % 2 === 0,
+      this.hangLanterns(gate, h);
+      this.petalSprites = BLOSSOM_TONES.map((tone) => makeCanvas(30, 30, this.dpr, (ctx) => {
+        ctx.translate(15, 28);
+        const petal = petalPath(26);
+        printShape(ctx, petal, tone.petal, 1.6);
+        ctx.fillStyle = fade(tone.heart, 0.45);
+        ctx.fill(petalPath(13));
       }));
-
-      const petalCount = this.calm ? 14 : Math.round(Math.min(70, 22 + w / 28));
+      const petalCount = this.calm ? 12 : Math.round(Math.min(52, 16 + w / 40));
       this.petals = Array.from({ length: petalCount }, () => this.makePetal(true));
+    }
+
+    /** Fenerler kapının kirişinden resmin iki kenarına uzanan ipte asılı durur. */
+    hangLanterns(gate, h) {
+      const end = gate.x - gate.u * 63;
+      const size = Math.max(24, h * 0.062);
+      const count = Math.min(3, Math.floor((end + size * 0.4) / (size * 1.7)));
+      this.lanterns = [];
+      this.ropes = [];
+      if (count < 1) return;
+      for (const side of [-1, 1]) {
+        const y1 = side < 0 ? gate.top + gate.u * 9 : gate.beam - gate.u * 3.4;
+        const y2 = y1 - h * 0.03;
+        const start = gate.u * (side < 0 ? 55 : 63);
+        const at = (t) => [gate.x + side * (start + t * (gate.x - start)), y1 + (y2 - y1) * t + h * 0.12 * t * (1 - t)];
+        this.ropes.push(Array.from({ length: 17 }, (_, i) => at(i / 16)));
+        for (let i = 0; i < count; i++) {
+          const [x, y] = at((i + 0.62) / (count + 0.15));
+          this.lanterns.push({ x, y, size: size * (i % 2 ? 0.86 : 1), phase: i * 1.9 + side, kind: (i + (side > 0 ? 1 : 0)) % 2 });
+        }
+      }
+      this.lanternSprites = [[C.red, C.paper], [C.paper, C.red]].map(([body, band]) => makeCanvas(size * 2, size * 2.7, this.dpr, (ctx) => {
+        ctx.translate(size, size * 0.35);
+        const line = Math.max(1.2, size * 0.045);
+        const shell = new Path2D();
+        shell.ellipse(0, size, size * 0.72, size * 0.8, 0, 0, TAU);
+        printShape(ctx, shell, body, line);
+        ctx.save();
+        ctx.clip(shell);
+        ctx.fillStyle = band;
+        ctx.fillRect(-size, size * 0.2, size * 2, size * 0.2);
+        ctx.fillRect(-size, size * 1.62, size * 2, size * 0.2);
+        ctx.strokeStyle = fade(C.ink, 0.55);
+        ctx.lineWidth = line * 0.45;
+        for (let k = 1; k < 8; k++) {
+          ctx.beginPath();
+          ctx.ellipse(0, size * (0.12 + k * 0.215), size * 0.75, size * 0.07, 0, 0, Math.PI);
+          ctx.stroke();
+        }
+        ctx.restore();
+        drawBlossom(ctx, 0, size, size * 0.36, 0.2, body === C.red ? BLOSSOM_TONES[0] : BLOSSOM_TONES[2], line * 0.6);
+        for (const y of [0.1, 1.74]) {
+          const cap = new Path2D();
+          cap.rect(-size * 0.34, size * y, size * 0.68, size * 0.15);
+          printShape(ctx, cap, '#5b3947', line * 0.8);
+        }
+        const tassel = new Path2D();
+        tassel.moveTo(0, size * 1.9);
+        tassel.lineTo(0, size * 2.25);
+        inkLine(ctx, tassel, line * 1.6, C.beni);
+      }));
+      this.lanternSize = size;
     }
 
     makePetal(anywhere) {
@@ -423,68 +591,35 @@
       return {
         x: Math.random() * (this.w * 1.25),
         y: anywhere ? Math.random() * this.h : -20,
-        size: 6 + depth * depth * 17,
+        size: 9 + depth * depth * 17,
         fall: 16 + depth * 44,
         drift: 12 + depth * 34,
         spin: (Math.random() - 0.5) * 2.4,
         angle: Math.random() * TAU,
         flip: Math.random() * TAU,
         flipSpeed: 0.8 + Math.random() * 1.8,
-        alpha: 0.55 + depth * 0.45,
         sprite: this.petalSprites[Math.floor(Math.random() * this.petalSprites.length)],
       };
     }
 
-    /** Fenerlerin asıldığı ip: hafifçe sarkan bir eğri. */
-    ropeY(t) {
-      const sag = Math.min(this.w * 0.06, this.h * 0.09);
-      return this.h * 0.1 + sag * 4 * t * (1 - t) - this.h * 0.03 * t;
-    }
-
     drawLanterns(time) {
-      const { ctx, w } = this;
-      ctx.strokeStyle = 'rgba(58, 23, 83, 0.75)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let i = 0; i <= 40; i++) {
-        const t = i / 40;
-        ctx[i ? 'lineTo' : 'moveTo'](t * w, this.ropeY(t));
-      }
-      ctx.stroke();
-
+      const { ctx } = this;
+      for (const rope of this.ropes) brushStroke(ctx, rope, 2.6);
       for (const lantern of this.lanterns) {
         const { size } = lantern;
         const sway = this.calm ? 0 : Math.sin(time * 0.9 + lantern.phase) * 0.07;
+        const swell = 1 + this.beat * 0.07;
         ctx.save();
-        ctx.translate(lantern.t * w, this.ropeY(lantern.t));
+        ctx.translate(lantern.x, lantern.y);
         ctx.rotate(sway);
-
-        const glow = 0.3 + this.beat * 0.4;
-        const halo = ctx.createRadialGradient(0, size * 0.95, 0, 0, size * 0.95, size * 2.3);
-        halo.addColorStop(0, `rgba(255, 190, 140, ${glow})`);
-        halo.addColorStop(1, 'rgba(255, 150, 170, 0)');
-        ctx.fillStyle = halo;
-        ctx.fillRect(-size * 2.3, -size * 1.4, size * 4.6, size * 4.6);
-
-        ctx.fillStyle = '#4f1d5c';
-        ctx.fillRect(-0.8, 0, 1.6, size * 0.3);
-        ctx.fillRect(-size * 0.3, size * 0.24, size * 0.6, size * 0.13);
-        ctx.fillRect(-size * 0.3, size * 1.56, size * 0.6, size * 0.13);
-        const body = ctx.createRadialGradient(0, size, size * 0.1, 0, size * 0.95, size * 0.85);
-        body.addColorStop(0, lantern.warm ? '#fff3cf' : '#ffe9f0');
-        body.addColorStop(1, lantern.warm ? '#ff8f7a' : '#f7699f');
-        ctx.fillStyle = body;
-        ctx.beginPath();
-        ctx.ellipse(0, size * 0.96, size * 0.62, size * 0.64, 0, 0, TAU);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(150, 40, 90, 0.25)';
-        ctx.lineWidth = 1;
-        for (const k of [-0.36, -0.12, 0.12, 0.36]) {
-          const halfWidth = size * 0.62 * Math.sqrt(1 - Math.pow(k / 0.64, 2));
+        if (this.beat > 0) {
+          ctx.fillStyle = `rgba(255, 238, 190, ${this.beat * 0.75})`;
           ctx.beginPath();
-          ctx.ellipse(0, size * (0.96 + k), halfWidth, size * 0.05, 0, 0, Math.PI);
-          ctx.stroke();
+          ctx.arc(0, size, size * (1 + this.beat * 0.25), 0, TAU);
+          ctx.fill();
         }
+        ctx.scale(swell, swell);
+        ctx.drawImage(this.lanternSprites[lantern.kind], -size, -size * 0.35, size * 2, size * 2.7);
         ctx.restore();
       }
     }
@@ -502,10 +637,9 @@
           continue;
         }
         ctx.save();
-        ctx.globalAlpha = petal.alpha;
         ctx.translate(petal.x + Math.sin(petal.flip) * 8, petal.y);
         ctx.rotate(petal.angle);
-        ctx.scale(0.3 + 0.7 * Math.abs(Math.cos(petal.flip)), 1);
+        ctx.scale(0.35 + 0.65 * Math.abs(Math.cos(petal.flip)), 1);
         ctx.drawImage(petal.sprite, -petal.size / 2, -petal.size / 2, petal.size, petal.size);
         ctx.restore();
       }
@@ -525,7 +659,4 @@
   }
 
   HB.Scene = Scene;
-  HB.blossomPath = blossomPath;
-  HB.petalPath = petalPath;
-  HB.drawBlossom = drawBlossom;
 })((globalThis.HB = globalThis.HB || {}));

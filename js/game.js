@@ -7,25 +7,28 @@
 (function (HB) {
   'use strict';
 
-  const TAU = Math.PI * 2;
+  const {
+    TAU, COLORS: C, fade, seededRandom, makeCanvas, carvedPath, inkLine, printShape,
+    brushStroke, layPaper, layFabric, drawRoller, blossomPath, petalPath, drawBlossom,
+  } = HB.print;
   const KEY_LANES = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
   const KEY_LABELS = ['D', 'F', 'J', 'K'];
 
   const LANE_TONES = [
-    { main: '#ff7eb3', center: '#e23d83', petal: '#ff7eb3', edge: '#ffc4dc', stamen: '#fff4ec' },
-    { main: '#c3a1ff', center: '#8a58e6', petal: '#c3a1ff', edge: '#e8dbff', stamen: '#fff4ec' },
-    { main: '#ffd36b', center: '#f29a38', petal: '#ffd36b', edge: '#fff0c4', stamen: '#a8551a' },
-    { main: '#86e6cd', center: '#35b596', petal: '#86e6cd', edge: '#d7fbf0', stamen: '#17705c' },
+    { petal: '#f27d9f', heart: '#b52f59' }, // pembe
+    { petal: '#b9a1de', heart: '#6a4a9c' }, // leylak
+    { petal: '#f7c95f', heart: '#cc7430' }, // sarı
+    { petal: '#7fc8b1', heart: '#2f7d74' }, // deniz yeşili
   ];
 
   const GRADE_TEXT = {
-    perfect: { text: 'Mükemmel', color: '#ffd97a' },
-    good: { text: 'İyi', color: '#ffc4dc' },
-    miss: { text: 'Kaçtı', color: '#b9a2cf' },
+    perfect: { text: 'Mükemmel', color: C.beni },
+    good: { text: 'İyi', color: '#2f7d74' },
+    miss: { text: 'Kaçtı', color: '#8a6f7d' },
   };
 
-  const TEXT_FONT = '"M PLUS Rounded 1c", "Segoe UI", sans-serif';
-  const NUMBER_FONT = '"Mochiy Pop One", "M PLUS Rounded 1c", sans-serif';
+  const FONT = '"Potta One", "Segoe UI", sans-serif';
+  const UNROLL = 0.7; // Tomarın açılma süresi (sn)
 
   class Game {
     constructor(canvas, player) {
@@ -47,7 +50,7 @@
     }
 
     /** Yeni oyunu hazırlar. Müziği başlatmak main.js'in işi. */
-    load(song, difficultyId) {
+    load(song, difficultyId, startTime) {
       const difficulty = HB.DIFFICULTIES[difficultyId];
       this.song = song;
       this.approach = difficulty.approach;
@@ -55,6 +58,7 @@
       this.judge = new HB.Judge(this.notes.length);
       this.firstWaiting = 0;
       this.countTo = 0; // Geri sayımın biteceği an; moladan dönünce ileri alınır
+      this.startTime = startTime; // Tomarın açılmaya başladığı an
       this.message = null;
       this.petals = [];
       this.rings = [];
@@ -74,33 +78,46 @@
       this.laneW = this.fieldW / HB.LANES;
       this.radius = Math.min(this.laneW * 0.42, h * 0.065);
       this.hitY = h - Math.max(100, Math.min(h * 0.18, 150));
-      this.noteSprites = LANE_TONES.map((tone) => this.makeNoteSprite(tone));
-      this.petalSprites = LANE_TONES.map((tone) => this.makePetalSprite(tone));
+      this.textScale = Math.max(0.55, Math.min(1, h / 640)); // Yan tutulan telefonda yazılar küçülür
+      this.panel = this.makePanel();
+      const rollerW = this.fieldW + this.side * 2 + 48;
+      this.roller = makeCanvas(rollerW, 30, this.dpr, (ctx) => drawRoller(ctx, 24, 15, rollerW - 48, seededRandom(4)));
+      this.noteSprites = LANE_TONES.map((tone) => this.makeBlossomSprite(tone));
+      this.targetSprite = this.makeBlossomSprite({ petal: '#fff9ee', heart: '#f7d3d3' });
+      this.petalSprites = LANE_TONES.map((tone) => makeCanvas(24, 24, this.dpr, (ctx) => {
+        ctx.translate(12, 22.5);
+        printShape(ctx, petalPath(21), tone.petal, 1.5);
+      }));
     }
 
-    makeNoteSprite(tone) {
-      const half = Math.ceil(this.radius * 1.35 * this.dpr);
-      const sprite = document.createElement('canvas');
-      sprite.width = sprite.height = half * 2;
-      const ctx = sprite.getContext('2d');
-      ctx.translate(half, half);
-      ctx.scale(this.dpr, this.dpr);
-      ctx.shadowColor = tone.main;
-      ctx.shadowBlur = this.radius * 0.35 * this.dpr;
-      HB.drawBlossom(ctx, 0, 0, this.radius, 0, tone);
-      return sprite;
+    /** Notaların aktığı tomar: iki yanı kumaş, ortası dört şeritli kâğıt. */
+    makePanel() {
+      const { w, h, fieldW, laneW } = this;
+      const random = seededRandom(29);
+      this.side = w > fieldW + 90 ? 17 : 0; // Telefonda kumaş kenara yer yok
+      this.bottom = h - 20;
+      return makeCanvas(fieldW + this.side * 2, h, this.dpr, (ctx) => {
+        const { side, bottom } = this;
+        layFabric(ctx, 0, 0, fieldW + side * 2, bottom);
+        ctx.fillStyle = C.paper;
+        ctx.fillRect(side, 0, fieldW, bottom - 16);
+        ctx.fillStyle = '#fbe4da';
+        for (const lane of [1, 3]) ctx.fillRect(side + lane * laneW, 0, laneW, bottom - 16);
+        for (let i = 1; i < HB.LANES; i++) {
+          const x = side + i * laneW;
+          inkLine(ctx, carvedPath([[x, 0], [x, bottom - 16]], random, { wobble: 0.9, closed: false }), 1.2, fade(C.ink, 0.45));
+        }
+        inkLine(ctx, carvedPath([[side, -6], [side, bottom - 16], [side + fieldW, bottom - 16], [side + fieldW, -6]], random, { wobble: 0.8, closed: false }), 2.4);
+        if (side) {
+          for (const x of [1.4, fieldW + side * 2 - 1.4]) inkLine(ctx, carvedPath([[x, 0], [x, bottom]], random, { wobble: 0.8, closed: false }), 2.6);
+        }
+        layPaper(ctx, 0, 0, fieldW + side * 2, bottom);
+      });
     }
 
-    makePetalSprite(tone) {
-      const sprite = document.createElement('canvas');
-      sprite.width = sprite.height = 40;
-      const ctx = sprite.getContext('2d');
-      ctx.translate(20, 38);
-      ctx.beginPath();
-      HB.petalPath(ctx, 36);
-      ctx.fillStyle = tone.edge;
-      ctx.fill();
-      return sprite;
+    makeBlossomSprite(tone) {
+      const size = this.radius * 2.5;
+      return makeCanvas(size, size, this.dpr, (ctx) => drawBlossom(ctx, size / 2, size / 2, this.radius, 0, tone, Math.max(1.8, this.radius * 0.062)));
     }
 
     laneX(lane) {
@@ -219,84 +236,83 @@
       const { ctx, w, h } = this;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      this.drawField(time);
-      this.drawReceptors(time, delta);
+
+      // Şarkı başlarken tomar yukarıdan aşağı açılır.
+      const opened = this.calm ? 1 : Math.min(1, Math.max(0, (time - this.startTime) / UNROLL));
+      const edge = this.bottom * (1 - Math.pow(1 - opened, 3));
+      ctx.save();
+      if (opened < 1) {
+        ctx.beginPath();
+        ctx.rect(0, 0, w, edge);
+        ctx.clip();
+      }
+      ctx.drawImage(this.panel, this.fieldX - this.side, 0, this.fieldW + this.side * 2, h);
+      this.drawBeatLines(time);
+      this.drawTargets(time, delta);
       // Yazılar notalardan önce çizilir ki hiçbir notayı kapatmasın.
-      this.drawCombo();
+      const counting = this.drawCountdown(time);
+      if (!counting) this.drawCombo();
       this.drawMessage(delta);
-      this.drawCountdown(time);
       this.drawNotes(time);
       this.drawEffects(delta);
+      ctx.restore();
+      ctx.drawImage(this.roller, this.fieldX - this.side - 24, edge - 15, this.fieldW + this.side * 2 + 48, 30);
     }
 
-    drawField(time) {
+    /** Vuruş çizgileri notalarla birlikte akar, ritmi görmeyi kolaylaştırır. */
+    drawBeatLines(time) {
       const { ctx, h, fieldX, fieldW, laneW, hitY } = this;
-      const panel = ctx.createLinearGradient(0, 0, 0, h);
-      panel.addColorStop(0, 'rgba(44, 16, 64, 0.8)');
-      panel.addColorStop(1, 'rgba(44, 16, 64, 0.92)');
-      ctx.fillStyle = panel;
-      ctx.fillRect(fieldX, 0, fieldW, h);
-
-      // Vuruş çizgileri notalarla birlikte akar, ritmi görmeyi kolaylaştırır.
       const beat = this.song.beatDuration;
       const lastBeat = Math.round(this.song.duration / beat);
-      const first = Math.max(0, Math.ceil(time / beat));
-      for (let i = first; i <= lastBeat; i++) {
+      for (let i = Math.max(0, Math.ceil(time / beat)); i <= lastBeat; i++) {
         const y = this.noteY(i * beat, time);
         if (y < 0) break;
-        ctx.fillStyle = i % 4 === 0 ? 'rgba(255, 210, 228, 0.24)' : 'rgba(255, 210, 228, 0.08)';
-        ctx.fillRect(fieldX, y - 0.75, fieldW, 1.5);
+        const strong = i % 4 === 0;
+        ctx.fillStyle = fade(C.beni, strong ? 0.5 : 0.18);
+        ctx.fillRect(fieldX + 2, y - 1, fieldW - 4, strong ? 2 : 1.4);
       }
 
-      ctx.fillStyle = 'rgba(255, 210, 228, 0.13)';
-      for (let i = 1; i < HB.LANES; i++) ctx.fillRect(fieldX + i * laneW - 0.5, 0, 1, h);
-
+      // Basılan şerit, rengi yukarıya ve aşağıya doğru açılarak boyanır.
+      const top = hitY - h * 0.5;
+      const bottom = this.bottom - 18;
       for (let i = 0; i < HB.LANES; i++) {
         if (this.pressed[i] <= 0.01) continue;
-        const beam = ctx.createLinearGradient(0, hitY, 0, hitY - h * 0.55);
-        beam.addColorStop(0, LANE_TONES[i].main);
-        beam.addColorStop(1, 'rgba(255, 126, 179, 0)');
-        ctx.globalAlpha = this.pressed[i] * 0.42;
+        const { petal } = LANE_TONES[i];
+        const beam = ctx.createLinearGradient(0, top, 0, bottom);
+        beam.addColorStop(0, fade(petal, 0));
+        beam.addColorStop((hitY - top) / (bottom - top), petal);
+        beam.addColorStop(1, fade(petal, 0.25));
+        ctx.globalAlpha = this.pressed[i] * 0.6;
         ctx.fillStyle = beam;
-        ctx.fillRect(fieldX + i * laneW, hitY - h * 0.55, laneW, h * 0.55);
+        ctx.fillRect(fieldX + i * laneW + 1, top, laneW - 2, bottom - top);
         ctx.globalAlpha = 1;
       }
-
-      ctx.fillStyle = '#ff7eb3';
-      ctx.fillRect(fieldX - 3, 0, 3, h);
-      ctx.fillRect(fieldX + fieldW, 0, 3, h);
     }
 
-    drawReceptors(time, delta) {
+    /** Notaların yakalanacağı çiçekler. Basınca şeridin rengine boyanırlar. */
+    drawTargets(time, delta) {
       const { ctx, hitY, radius } = this;
       const beatPhase = time > 0 ? (time / this.song.beatDuration) % 1 : 1;
       const pulse = this.calm ? 1 : 1 + 0.05 * Math.max(0, 1 - beatPhase * 3);
+      const size = radius * 2.5;
 
       for (let lane = 0; lane < HB.LANES; lane++) {
-        const tone = LANE_TONES[lane];
-        ctx.save();
-        ctx.translate(this.laneX(lane), hitY);
-        ctx.scale(pulse - this.held[lane] * 0.09, pulse - this.held[lane] * 0.09);
-        // Önce kalın çizgi, sonra dolgu: iç çizgiler örtülür, geriye temiz bir dış hat kalır.
-        HB.blossomPath(ctx, radius);
-        ctx.strokeStyle = tone.edge;
-        ctx.lineWidth = 6;
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-        ctx.arc(0, 0, radius * 0.2, 0, TAU); // yaprakların birleştiği yerdeki boşluğu kapatır
-        ctx.fillStyle = '#36164c';
-        ctx.fill();
-        ctx.globalAlpha = this.pressed[lane] * 0.6;
-        ctx.fillStyle = tone.main;
-        ctx.fill();
-        ctx.restore();
+        const scaled = size * (pulse - this.held[lane] * 0.09);
+        const x = this.laneX(lane) - scaled / 2;
+        const y = hitY - scaled / 2;
+        ctx.drawImage(this.targetSprite, x, y, scaled, scaled);
+        if (this.pressed[lane] > 0.01) {
+          ctx.globalAlpha = this.pressed[lane] * 0.85;
+          ctx.drawImage(this.noteSprites[lane], x, y, scaled, scaled);
+          ctx.globalAlpha = 1;
+        }
 
         if (!this.touchOnly.matches) {
-          ctx.font = `800 20px ${TEXT_FONT}`;
+          ctx.font = `400 22px ${FONT}`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillStyle = tone.edge;
-          ctx.fillText(KEY_LABELS[lane], this.laneX(lane), hitY + radius + 24);
+          ctx.fillStyle = C.ink;
+          ctx.fillText(KEY_LABELS[lane], this.laneX(lane), hitY + radius + 25);
         }
         this.pressed[lane] = this.held[lane] ? Math.max(0.55, this.pressed[lane] - delta * 4) : Math.max(0, this.pressed[lane] - delta * 6);
       }
@@ -309,7 +325,7 @@
 
     drawNotes(time) {
       const { ctx, radius, h } = this;
-      const size = Math.ceil(radius * 1.35 * this.dpr) * 2 / this.dpr;
+      const size = radius * 2.5;
       // Kaçan notalar ekrandan çıkana kadar solarak düşmeye devam eder.
       let start = this.firstWaiting;
       while (start > 0 && this.noteY(this.notes[start - 1].time, time) < h + radius) start--;
@@ -331,16 +347,23 @@
 
     drawEffects(delta) {
       const { ctx, hitY, radius } = this;
-      this.rings = this.rings.filter((ring) => (ring.age += delta) < 0.32);
+      this.rings = this.rings.filter((ring) => (ring.age += delta) < 0.3);
       for (const ring of this.rings) {
-        const t = ring.age / 0.32;
+        const t = ring.age / 0.3;
+        const tone = LANE_TONES[ring.lane];
         ctx.save();
         ctx.translate(this.laneX(ring.lane), hitY);
-        ctx.globalAlpha = 1 - t;
-        HB.blossomPath(ctx, radius * (1 + t * (ring.strong ? 1 : 0.55)));
-        ctx.strokeStyle = ring.strong ? '#fff4ec' : LANE_TONES[ring.lane].main;
+        ctx.globalAlpha = 1 - t * t;
+        ctx.strokeStyle = tone.heart;
         ctx.lineWidth = 5 * (1 - t) + 1;
-        ctx.stroke();
+        ctx.stroke(blossomPath(radius * (1.05 + t * (ring.strong ? 0.75 : 0.4))));
+        // Tam vuruşta fırçayla çekilmiş gibi dışa açılan çizgiler
+        for (let i = 0; ring.strong && i < 10; i++) {
+          const angle = ((i + 0.5) / 10) * TAU;
+          const from = radius * (1.2 + t * 0.55);
+          const to = radius * (1.42 + t * 0.95);
+          brushStroke(ctx, [from, (from + to) / 2, to].map((r) => [Math.cos(angle) * r, Math.sin(angle) * r]), 6 * (1 - t) + 1);
+        }
         ctx.restore();
       }
 
@@ -360,14 +383,16 @@
       }
     }
 
-    outlinedText(text, x, y, font, fill, stroke) {
+    /** Kâğıt renginde kenarı olan yazı: altından geçen çizgiler harfleri bozmaz. */
+    outlinedText(text, x, y, fullSize, fill) {
       const { ctx } = this;
-      ctx.font = font;
+      const size = fullSize * this.textScale;
+      ctx.font = `400 ${size}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = stroke;
-      ctx.strokeStyle = '#552468';
+      ctx.lineWidth = size * 0.24;
+      ctx.strokeStyle = C.paper;
       ctx.strokeText(text, x, y);
       ctx.fillStyle = fill;
       ctx.fillText(text, x, y);
@@ -379,10 +404,8 @@
       const x = this.w / 2;
       const y = this.h * 0.32;
       const pop = this.message && this.message.grade !== 'miss' ? Math.max(0, 1 - this.message.age * 9) : 0;
-      this.ctx.globalAlpha = 0.92;
-      this.outlinedText(combo, x, y, `400 ${58 + (this.calm ? 0 : pop * 8)}px ${NUMBER_FONT}`, '#fff4ec', 12);
-      this.outlinedText('kombo', x, y + 46, `800 19px ${TEXT_FONT}`, '#ffb3cf', 6);
-      this.ctx.globalAlpha = 1;
+      this.outlinedText(combo, x, y, 74 + (this.calm ? 0 : pop * 9), C.rose);
+      this.outlinedText('kombo', x, y + 52 * this.textScale, 22, C.ink);
     }
 
     drawMessage(delta) {
@@ -391,24 +414,22 @@
       const { age, grade, hint } = this.message;
       if (age > 0.55) return;
       const { text, color } = GRADE_TEXT[grade];
-      const y = this.hitY - this.radius - 62 - (this.calm ? 0 : Math.min(age, 0.12) * 90);
+      const y = this.hitY - this.radius - (62 + (this.calm ? 0 : Math.min(age, 0.12) * 90)) * this.textScale;
       this.ctx.globalAlpha = Math.min(1, (0.55 - age) * 6);
-      this.outlinedText(text, this.w / 2, y, `800 32px ${TEXT_FONT}`, color, 9);
-      if (hint) this.outlinedText(hint, this.w / 2, y + 27, `800 16px ${TEXT_FONT}`, '#fff4ec', 5);
+      this.outlinedText(text, this.w / 2, y, 34, color);
+      if (hint) this.outlinedText(hint, this.w / 2, y + 28 * this.textScale, 18, C.ink);
       this.ctx.globalAlpha = 1;
     }
 
+    /** "Hazır ol", 3, 2, 1, "Başla!". Ekranda bir yazı varsa true döndürür. */
     drawCountdown(time) {
       const beatsLeft = (this.countTo - time) / this.song.beatDuration;
       let text = '';
       if (beatsLeft > 3.3) text = 'Hazır ol';
       else if (beatsLeft > 0) text = String(Math.min(3, Math.ceil(beatsLeft)));
       else if (beatsLeft > -1 && this.countTo === 0) text = 'Başla!';
-      if (!text) return;
-      const isNumber = text.length === 1;
-      const size = isNumber ? 110 : 46;
-      const font = isNumber ? `400 ${size}px ${NUMBER_FONT}` : `800 ${size}px ${TEXT_FONT}`;
-      this.outlinedText(text, this.w / 2, this.h * 0.42, font, '#ffd97a', size * 0.22);
+      if (text) this.outlinedText(text, this.w / 2, this.h * 0.42, text.length === 1 ? 130 : 52, C.beni);
+      return text !== '';
     }
   }
 

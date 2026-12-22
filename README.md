@@ -1,14 +1,16 @@
 # 🌸 Hanabeat Duel
 
-Kiraz çiçekleri altında geçen, tarayıcıda çalışan pembe bir ritim oyunu. Çiçekler düşerken ritmi yakala, melodiyi sen çal.
+Pembe bir Japon tahta baskısının içinde geçen, tarayıcıda çalışan ritim oyunu. Çiçekler düşerken ritmi yakala, melodiyi sen çal.
 
 **[▶ Hemen oyna](https://utkucnk.github.io/hanabeat-duel/)**
 
-![Açılış ekranı](docs/menu.png)
+![Açılış ekranı](docs/menu.jpg)
 
 ## Nasıl oynanır?
 
-Çiçekler dört şeritten düşer. Çiçek halkaya oturduğu anda o şeridin tuşuna bas:
+Kapıda asılı dilek tahtalarından birine tıkla. Tahtadaki çiçek sayısı zorluğu gösterir, rekorun da tahtaya mühürlenir.
+
+Renkli çiçekler dört şeritten düşer. Çiçek alttaki beyaz çiçeğin üstüne oturduğu anda o şeridin tuşuna bas:
 
 | Şerit | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
@@ -20,13 +22,13 @@ Telefonda şeride dokunman yeterli. `Esc` oyunu duraklatır.
 - Kombo büyüdükçe kazandığın puan artar.
 - Bluetooth kulaklık kullanıyorsan şarkı sonunda önerilen gecikme düzeltmesini uygula.
 
-![Oyun ekranı](docs/oyun.png)
+![Oyun ekranı](docs/oyun.jpg)
 
 ## Özellikler
 
 - Üç zorluk: Kolay, Normal, Zor
 - Tamamı kodla üretilen müzik, ses dosyası yok
-- Kodla çizilen festival sahnesi, resim dosyası yok
+- Tahta baskısı (ukiyo-e) tarzında, tamamı kodla çizilen sahne ve menü, resim dosyası yok
 - Bilgisayar ve telefon desteği
 - Zorluk başına rekor kaydı
 
@@ -41,7 +43,9 @@ Telefonda şeride dokunman yeterli. `Esc` oyunu duraklatır.
 | [`js/chart.js`](js/chart.js) | Melodiyi zorluğa göre düşen notalara çevirir |
 | [`js/judge.js`](js/judge.js) | Vuruşları değerlendirir, puanı ve komboyu tutar |
 | [`js/game.js`](js/game.js) | Oyun alanı, girdiler ve efektler |
-| [`js/scene.js`](js/scene.js) | Arka plandaki festival sahnesi |
+| [`js/print.js`](js/print.js) | Tahta baskısı görünümünün çizim araçları: hat, renk, kâğıt dokusu, mühür |
+| [`js/scene.js`](js/scene.js) | Arka plandaki manzara: torii kapısı, dağ, deniz, fenerler |
+| [`js/menu.js`](js/menu.js) | Kapıya asılı tabela, dilek tahtaları ve ayarlar muskası |
 | [`js/main.js`](js/main.js) | Ekranlar, ayarlar ve ana döngü |
 
 ## Bilgisayarında çalıştır
