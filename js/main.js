@@ -35,8 +35,7 @@
   const scene = new HB.Scene($('scene'));
   const game = new HB.Game($('field'), player);
 
-  let state = 'menu'; // menu, loading, playing, paused, resuming, results
-  let resumeTimer = 0;
+  let state = 'menu'; // menu, loading, playing, paused, results
 
   function showScreen(name) {
     document.body.dataset.screen = name;
@@ -110,45 +109,31 @@
       button.textContent = 'Oyna';
     }
     game.load(HB.song, save.difficulty);
-    player.start(LEAD_IN);
+    player.playFrom(-LEAD_IN, 0);
     game.accepting = true;
     state = 'playing';
     showScreen('game');
   }
 
-  async function pause() {
-    if (state === 'resuming') {
-      clearTimeout(resumeTimer);
-      $('resume-count').hidden = true;
-    } else if (state === 'playing') {
-      game.accepting = false;
-      player.pause();
-    } else {
-      return;
-    }
+  function pause() {
+    if (state !== 'playing') return;
     state = 'paused';
+    game.accepting = false;
+    player.pause();
     $('pause').showModal();
   }
 
-  /** Oyuna dönmeden önce ritimde üçten geri sayar. */
-  function resume() {
+  /**
+   * Şarkı üç vuruş geriden başlar ve üçten geri sayılır. Sıradaki notalar bu sırada
+   * normal hızıyla yaklaştığı için oyuncu ritmi yeniden yakalayabilir.
+   */
+  async function resume() {
     $('pause').close();
-    state = 'resuming';
-    const label = $('resume-count');
-    const count = (left) => {
-      if (left === 0) {
-        label.hidden = true;
-        player.resume().then(() => {
-          state = 'playing';
-          game.accepting = true;
-        });
-        return;
-      }
-      label.textContent = left;
-      label.hidden = false;
-      resumeTimer = setTimeout(count, HB.song.beatDuration * 1000, left - 1);
-    };
-    count(3);
+    game.countTo = Math.max(game.countTo, player.songTime());
+    await player.resume(game.countTo);
+    state = 'playing';
+    game.accepting = true;
+    if (document.hidden) pause();
   }
 
   function finish() {
@@ -214,7 +199,7 @@
   });
 
   addEventListener('keydown', (event) => {
-    if (event.code === 'Escape' && (state === 'playing' || state === 'resuming')) {
+    if (event.code === 'Escape' && state === 'playing') {
       event.preventDefault();
       pause();
     } else if (event.code === 'Enter' && state === 'menu' && event.target.matches('body, input[type="radio"]')) {
@@ -239,7 +224,7 @@
     const delta = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
 
-    const inGame = state === 'playing' || state === 'paused' || state === 'resuming';
+    const inGame = state === 'playing' || state === 'paused';
     const time = inGame ? player.songTime() : 0;
     const beatPhase = (time / HB.song.beatDuration) % 1;
     scene.beat = state === 'playing' && time > 0 ? Math.max(0, 1 - beatPhase * 2) : 0;
@@ -276,7 +261,7 @@
   requestAnimationFrame(frame);
 
   // Canvas yazıları için fontları (Türkçe harfler dahil) önceden iste.
-  document.fonts.load('800 32px "M PLUS Rounded 1c"', 'Mükemmel İyi Kaçtı geç Hazır');
+  document.fonts.load('800 32px "M PLUS Rounded 1c"', 'Mükemmel İyi Kaçtı geç Hazır ol Başla!');
   document.fonts.load('400 58px "Mochiy Pop One"', '0123456789');
   // Müziği oyuncu menüdeyken arka planda üret, "Oyna"ya basınca beklemesin.
   setTimeout(() => player.prepare().catch((error) => console.error(error)), 300);

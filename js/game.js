@@ -54,6 +54,7 @@
       this.notes = HB.buildChart(song, difficultyId).map((note) => ({ ...note, state: 'waiting' }));
       this.judge = new HB.Judge(this.notes.length);
       this.firstWaiting = 0;
+      this.countTo = 0; // Geri sayımın biteceği an; moladan dönünce ileri alınır
       this.message = null;
       this.petals = [];
       this.rings = [];
@@ -223,9 +224,9 @@
       // Yazılar notalardan önce çizilir ki hiçbir notayı kapatmasın.
       this.drawCombo();
       this.drawMessage(delta);
+      this.drawCountdown(time);
       this.drawNotes(time);
       this.drawEffects(delta);
-      if (time < 0) this.drawCountdown(time);
     }
 
     drawField(time) {
@@ -398,10 +399,15 @@
     }
 
     drawCountdown(time) {
-      const beatsLeft = Math.ceil(-time / this.song.beatDuration);
-      const text = beatsLeft > 3 ? 'Hazır ol' : String(beatsLeft);
-      const size = beatsLeft > 3 ? 46 : 110;
-      const font = beatsLeft > 3 ? `800 ${size}px ${TEXT_FONT}` : `400 ${size}px ${NUMBER_FONT}`;
+      const beatsLeft = (this.countTo - time) / this.song.beatDuration;
+      let text = '';
+      if (beatsLeft > 3.3) text = 'Hazır ol';
+      else if (beatsLeft > 0) text = String(Math.min(3, Math.ceil(beatsLeft)));
+      else if (beatsLeft > -1 && this.countTo === 0) text = 'Başla!';
+      if (!text) return;
+      const isNumber = text.length === 1;
+      const size = isNumber ? 110 : 46;
+      const font = isNumber ? `400 ${size}px ${NUMBER_FONT}` : `800 ${size}px ${TEXT_FONT}`;
       this.outlinedText(text, this.w / 2, this.h * 0.42, font, '#ffd97a', size * 0.22);
     }
   }

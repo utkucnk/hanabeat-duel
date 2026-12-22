@@ -193,16 +193,6 @@ kbd {
   .hud-bar { left: 0; width: 100%; padding-right: 4.8rem; transform: none; }
 }
 
-#resume-count {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font: 400 7rem/1 var(--display);
-  -webkit-text-stroke: 14px var(--rose-700);
-  paint-order: stroke fill;
-}
-
 /* --- Pencereler ve sonuç --- */
 
 dialog, .card {

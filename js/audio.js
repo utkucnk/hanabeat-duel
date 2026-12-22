@@ -433,22 +433,27 @@
       if (this.master) this.master.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.02);
     }
 
-    /** Şarkıyı leadIn saniye sonra başlatır; o ana kadar songTime() eksi değer verir. */
-    start(leadIn) {
+    /**
+     * Şarkıyı verilen yerden çalar. Eksi yer "şarkı şu kadar saniye sonra başlasın" demektir.
+     * countTo: geri sayımın biteceği yer; öncesindeki üç vuruşta "tık" sesi duyulur.
+     */
+    playFrom(position, countTo) {
       this.stop();
       this.clockOffset = null;
       this.frozenTime = null;
-      this.startAt = this.ctx.currentTime + leadIn;
+      const now = this.ctx.currentTime + 0.05;
+      this.startAt = now - position;
       this.setLeadAudible(true);
       for (const [buffer, gain] of [[this.stems.backing, this.backingGain], [this.stems.lead, this.leadGain]]) {
         const source = this.ctx.createBufferSource();
         source.buffer = buffer;
         source.connect(gain);
-        source.start(this.startAt);
+        source.start(Math.max(now, this.startAt), Math.max(0, position));
         this.sources.push(source);
       }
       for (const beat of [3, 2, 1]) {
-        this.tick(this.startAt - beat * this.song.beatDuration, beat === 1 ? 1320 : 990);
+        const time = this.startAt + countTo - beat * this.song.beatDuration;
+        if (time >= now - 0.001) this.tick(time, beat === 1 ? 1320 : 990);
       }
     }
 
@@ -465,10 +470,11 @@
       return this.ctx.suspend();
     }
 
-    async resume() {
+    /** Moladan döner: şarkıyı üç vuruş geri sarar, geri sayım kalınan yerde biter. */
+    async resume(countTo) {
+      this.stop();
       await this.ctx.resume();
-      this.clockOffset = null;
-      this.frozenTime = null;
+      this.playFrom(countTo - 3 * this.song.beatDuration, countTo);
     }
 
     /**
@@ -495,7 +501,9 @@
 
     tick(time, frequency) {
       const env = envelope(this.ctx, time, 0.22, 0.002, 0.09);
-      oscillator(this.ctx, 'triangle', frequency, time, time + 0.12).connect(env).connect(this.effects);
+      const osc = oscillator(this.ctx, 'triangle', frequency, time, time + 0.12);
+      osc.connect(env).connect(this.effects);
+      this.sources.push(osc);
     }
 
     hitSound(grade) {

@@ -51,7 +51,9 @@
     const rules = DIFFICULTIES[difficultyId];
     if (!rules) throw new Error('Bilinmeyen zorluk: ' + difficultyId);
 
-    const source = rules.fillers ? addFillers(song.melody) : song.melody;
+    // İlk ölçüde nota yok: oyuncu geri sayımdan sonra ritmi duyup hazırlanabilsin.
+    const playable = song.melody.filter((note) => note.step >= HB.STEPS_PER_BAR);
+    const source = rules.fillers ? addFillers(playable) : playable;
     const notes = [];
     let lane = 1;
     let previous = null;
