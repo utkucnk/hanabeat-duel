@@ -1,0 +1,263 @@
+:root {
+  --plum-900: #2c1040;
+  --plum-700: #552468;
+  --rose-700: #a12f6c;
+  --pink-500: #ff6ea6;
+  --pink-300: #ffb3cf;
+  --cream: #fff4ec;
+  --gold: #ffd97a;
+  --display: "Mochiy Pop One", "M PLUS Rounded 1c", "Segoe UI", sans-serif;
+  --body: "M PLUS Rounded 1c", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; }
+
+body {
+  overflow: hidden;
+  background: #4b2c80;
+  color: var(--cream);
+  font: 500 1rem/1.5 var(--body);
+  -webkit-tap-highlight-color: transparent;
+}
+
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#field { touch-action: none; visibility: hidden; }
+body[data-screen="game"] #field { visibility: visible; }
+
+.screen { position: fixed; inset: 0; }
+h1, h2, strong { font-weight: 800; }
+h2 { font-size: 1.6rem; line-height: 1.2; }
+
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+/* --- Düğmeler --- */
+
+.button {
+  min-height: 48px;
+  padding: 0.55rem 1.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: #fbdce8;
+  color: var(--plum-700);
+  font: 800 1rem/1.2 var(--body);
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s, background-color 0.12s;
+}
+.button:hover { background: #ffcfe0; }
+.button:active { transform: translateY(2px); }
+
+.button.primary {
+  background: var(--cream);
+  color: var(--rose-700);
+  box-shadow: 0 5px 0 var(--pink-500);
+}
+.button.primary:hover { background: #fff; }
+.button.primary:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--pink-500); }
+.button:disabled { opacity: 0.75; cursor: progress; }
+
+.button.quiet { background: rgb(44 16 64 / 0.45); color: var(--cream); }
+.button.quiet:hover { background: rgb(44 16 64 / 0.65); }
+
+/* --- Açılış ekranı --- */
+
+#menu {
+  display: flex;
+  align-items: center;
+  overflow-y: auto;
+  padding: max(1.5rem, env(safe-area-inset-top)) clamp(1.25rem, 7vw, 7rem) 1.5rem;
+  background: linear-gradient(90deg, rgb(44 16 64 / 0.72), rgb(44 16 64 / 0.45) 38%, transparent 66%);
+}
+.menu-content { width: min(100%, 30rem); margin-block: auto; }
+
+.logo { margin: 0 -1rem 0.25rem; }
+.logo svg { display: block; width: 100%; height: auto; overflow: visible; }
+.logo-word { font-family: var(--display); font-weight: 400; }
+.logo-word text { stroke-linejoin: round; }
+.logo-word .outline-dark { stroke: var(--plum-700); stroke-width: 30; fill: var(--plum-700); }
+.logo-word .outline-pink { stroke: var(--pink-500); stroke-width: 15; fill: var(--pink-500); }
+.logo-word.small .outline-dark { stroke-width: 26; }
+.logo-word.small .outline-pink { stroke-width: 12; }
+.logo-word .fill { fill: var(--cream); }
+.logo-word .fill.gold { fill: var(--gold); }
+.logo-kana { font: 800 30px/1 var(--body); letter-spacing: 0.3em; fill: var(--pink-300); }
+
+.tagline { font-size: 1.1rem; max-width: 26rem; }
+
+.lanterns { display: flex; gap: 0.9rem; margin-top: 1.4rem; padding: 0; border: 0; }
+.lanterns legend { padding: 0; margin-bottom: 0.9rem; font-weight: 800; }
+
+.lantern { position: relative; cursor: pointer; }
+.lantern input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.lantern span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 6rem;
+  height: 5.4rem;
+  border-radius: 46% / 50%;
+  background:
+    repeating-linear-gradient(transparent 0 0.82rem, rgb(44 16 64 / 0.22) 0.82rem 0.9rem),
+    #8f3573;
+  color: var(--cream);
+  font-weight: 800;
+  transform-origin: 50% -10px;
+  transition: background-color 0.2s, box-shadow 0.2s, color 0.2s;
+}
+.lantern span::before, .lantern span::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 2.8rem;
+  height: 0.5rem;
+  margin-left: -1.4rem;
+  border-radius: 3px;
+  background: var(--plum-900);
+}
+.lantern span::before { top: -0.3rem; }
+.lantern span::after { bottom: -0.3rem; }
+.lantern:hover span { background-color: #a8437f; }
+.lantern input:checked + span {
+  background-color: #ffdf9a;
+  color: var(--plum-700);
+  box-shadow: 0 0 34px 6px rgb(255 196 130 / 0.65), inset 0 0 22px rgb(255 128 128 / 0.55);
+  animation: sway 3.2s ease-in-out infinite;
+}
+.lantern input:focus-visible + span { outline: 3px solid var(--gold); outline-offset: 8px; }
+
+@keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+
+.best { min-height: 1.5rem; margin-top: 1.1rem; font-size: 0.95rem; }
+.menu-actions { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 0.9rem; }
+#play { min-width: 11rem; min-height: 58px; font-size: 1.35rem; }
+#open-settings { min-height: 58px; }
+
+.hint { margin-top: 1.2rem; font-size: 0.95rem; }
+.hint.touch { display: none; }
+kbd {
+  display: inline-block;
+  min-width: 1.9rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: var(--cream);
+  color: var(--plum-700);
+  box-shadow: 0 2px 0 var(--pink-300);
+  font: 800 0.95rem/1.6 var(--body);
+  text-align: center;
+}
+@media (hover: none) and (pointer: coarse) {
+  .hint.touch { display: block; }
+  .hint.keys { display: none; }
+}
+
+/* --- Oyun göstergeleri --- */
+
+#hud { pointer-events: none; }
+.hud-bar {
+  position: absolute;
+  top: max(0.6rem, env(safe-area-inset-top));
+  left: 50%;
+  width: min(100vw, 440px);
+  padding: 0 1rem;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  row-gap: 0.4rem;
+}
+.hud-bar strong { display: block; font-size: 1.5rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.hud-bar .right { text-align: right; }
+.hud-label { font-size: 0.85rem; color: var(--pink-300); }
+.progress { grid-column: 1 / -1; height: 5px; border-radius: 9px; background: rgb(255 255 255 / 0.18); overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--gold); border-radius: inherit; transform-origin: left; transform: scaleX(0); }
+
+.icon-button {
+  position: absolute;
+  top: max(0.7rem, env(safe-area-inset-top));
+  right: 0.9rem;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(44 16 64 / 0.6);
+  color: var(--cream);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.icon-button svg { width: 24px; fill: currentColor; vertical-align: middle; }
+.icon-button:hover { background: rgb(44 16 64 / 0.85); }
+
+/* Dar ekranda duraklat düğmesi puanın üstüne binmesin */
+@media (max-width: 560px) {
+  .hud-bar { left: 0; width: 100%; padding-right: 4.8rem; transform: none; }
+}
+
+#resume-count {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 400 7rem/1 var(--display);
+  -webkit-text-stroke: 14px var(--rose-700);
+  paint-order: stroke fill;
+}
+
+/* --- Pencereler ve sonuç --- */
+
+dialog, .card {
+  margin: auto;
+  width: min(100% - 2rem, 25rem);
+  padding: 1.75rem;
+  border: 0;
+  border-radius: 28px;
+  background: var(--cream);
+  color: var(--plum-700);
+  box-shadow: 0 8px 0 var(--pink-300), 0 24px 60px rgb(44 16 64 / 0.5);
+}
+dialog::backdrop { background: rgb(44 16 64 / 0.55); }
+.stack { display: grid; gap: 0.8rem; margin-top: 1.2rem; }
+dialog .button.primary, .card .button.primary { background: var(--rose-700); color: #fff; box-shadow: 0 5px 0 #6f1b51; }
+dialog .button.primary:hover, .card .button.primary:hover { background: #b63a7c; }
+dialog :focus-visible, .card :focus-visible { outline-color: var(--plum-700); }
+
+.slider { display: block; margin-top: 1.2rem; font-weight: 800; }
+.slider span { display: flex; justify-content: space-between; }
+.slider input { width: 100%; height: 2rem; accent-color: var(--rose-700); }
+.note { margin: 0.5rem 0 1.4rem; font-size: 0.92rem; }
+
+#results { display: grid; overflow-y: auto; padding-block: 3.5rem 1.5rem; background: rgb(44 16 64 / 0.35); }
+.card { position: relative; padding-top: 5.2rem; text-align: center; }
+.seal { position: absolute; top: -3rem; left: 50%; width: 8rem; height: 8rem; margin-left: -4rem; transform: rotate(-8deg); }
+.seal svg { width: 100%; height: 100%; overflow: visible; }
+#seal-path { fill: #ff7fae; stroke: var(--cream); stroke-width: 7; stroke-linejoin: round; paint-order: stroke; }
+#rank { position: absolute; inset: 0; display: grid; place-items: center; font: 400 3.4rem/1 var(--display); color: #fff; -webkit-text-stroke: 8px var(--rose-700); paint-order: stroke fill; }
+.final-score { margin-top: 0.3rem; }
+.final-score strong { font-size: 2.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--rose-700); }
+#new-best { display: block; font-weight: 800; }
+dl { margin-top: 1rem; text-align: left; }
+dl div { display: flex; justify-content: space-between; padding: 0.35rem 0; border-top: 2px dotted #f3bfd2; }
+dd { font-weight: 800; font-variant-numeric: tabular-nums; }
+.timing { margin-top: 1rem; padding: 0.9rem; border-radius: 16px; background: #ffe6ef; font-size: 0.95rem; }
+.timing .button { margin-top: 0.6rem; background: var(--cream); }
+.card .menu-actions { justify-content: center; margin-top: 1.4rem; }
+
+/* --- Küçük ekranlar --- */
+
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #menu { background: linear-gradient(rgb(44 16 64 / 0.38), rgb(44 16 64 / 0.58)); justify-content: center; }
+  .menu-content { width: min(100%, 26rem); }
+  .lanterns { justify-content: space-between; gap: 0.5rem; }
+  #play { flex: 1; }
+}
+@media (max-height: 640px) and (min-width: 640px) {
+  .logo { width: 75%; }
+  .lantern span { height: 4.2rem; width: 5.4rem; }
+  .lanterns { margin-top: 0.7rem; }
+  .hint { margin-top: 0.7rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lantern input:checked + span { animation: none; }
+  .button { transition: none; }
+}
